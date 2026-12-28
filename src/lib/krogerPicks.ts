@@ -4,7 +4,7 @@
  * a cart, or a shopper's location, so none of it goes to the database.
  * Session storage keeps it through the trip to Kroger's sign-in page.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { normalizedKey } from "./normalize";
 
 export interface KrogerPick {
@@ -37,18 +37,24 @@ export const krogerKey = (itemName: string) => normalizedKey(itemName);
 export function useKrogerPicks() {
   const [kept, setKept] = useState<Kept>(NONE);
   useEffect(() => setKept(read()), []);
-  const save = (change: (k: Kept) => Kept) =>
-    setKept((k) => {
-      const next = change(k);
-      try {
-        sessionStorage.setItem(KEY, JSON.stringify(next));
-      } catch {
-        // Private mode: it still lasts while this screen is open.
-      }
-      return next;
-    });
+  const save = useCallback(
+    (change: (k: Kept) => Kept) =>
+      setKept((k) => {
+        const next = change(k);
+        try {
+          sessionStorage.setItem(KEY, JSON.stringify(next));
+        } catch {
+          // Private mode: it still lasts while this screen is open.
+        }
+        return next;
+      }),
+    []
+  );
+  // The nearest store fills in only where none has been chosen.
+  const suggestStore = useCallback((store: NonNullable<Kept["store"]>) => save((k) => (k.store ? k : { ...k, store })), [save]);
   return {
     ...kept,
+    suggestStore,
     pick: (itemName: string, p: KrogerPick) => save((k) => ({ ...k, picks: { ...k.picks, [krogerKey(itemName)]: p } })),
     markSent: (ids: string[]) => save((k) => ({ ...k, sent: Array.from(new Set([...k.sent, ...ids])) })),
     // Prices belong to the store they came from, so another store clears them.
