@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Barcode, Camera, Check } from "lucide-react";
+import { AlertTriangle, Barcode, Camera, Check, ChevronRight, ReceiptText } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { addPackages, renameProduct } from "@/lib/db";
@@ -232,6 +232,11 @@ function AddForm() {
             Photo
           </button>
         </div>
+        <Link href="/receipt" replace className="flex h-[50px] items-center gap-2.5 rounded-2xl bg-primary-tint px-4 text-[15px] font-bold text-primary-tint-ink">
+          <ReceiptText size={20} aria-hidden />
+          <span className="flex-1">Whole shop? Import the receipt</span>
+          <ChevronRight size={18} aria-hidden />
+        </Link>
         <input
           ref={fileRef}
           type="file"

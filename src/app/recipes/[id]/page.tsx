@@ -1,0 +1,308 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
+import { BookOpen, Check, Clock, ExternalLink, Pencil, Plus, ShoppingCart, Trash2, Users } from "lucide-react";
+import { useKitchen } from "@/lib/KitchenProvider";
+import { deleteRecipe, forgetMatch, saveMatches, setRecipeCookbooks } from "@/lib/extras";
+import { type IngredientStatus, checkRecipe, fmtMinutes } from "@/lib/recipes";
+import { titleCase } from "@/lib/match";
+import type { Product } from "@/lib/types";
+import { BackButton, Spinner, StatusChip } from "@/components/ui";
+import { CookbookPicker, RecipePhoto, bookColor, useAddIngredients } from "@/components/recipes";
+import DatabaseStep from "@/components/DatabaseStep";
+import ProductCombobox from "@/components/ProductCombobox";
+import Sheet from "@/components/Sheet";
+
+const host = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "the original page";
+  }
+};
+const isWebLink = (u: string | null): u is string => !!u && /^https?:\/\//i.test(u);
+
+export default function RecipePage() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const k = useKitchen();
+  const addIngredients = useAddIngredients();
+  const [match, setMatch] = useState<IngredientStatus | null>(null);
+  const [booksOpen, setBooksOpen] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const recipe = k.extras.recipes.find((r) => r.id === id);
+  const m = useMemo(() => (recipe ? checkRecipe(recipe, k.view) : null), [recipe, k.view]);
+
+  if (!k.ready) return <Spinner />;
+  if (!k.extras.ready)
+    return (
+      <div className="px-5 pt-5">
+        <DatabaseStep what="The recipe box" />
+      </div>
+    );
+  if (!recipe || !m) return busy ? <Spinner /> : <p className="p-6 text-center text-muted">That recipe isn’t here any more.</p>;
+
+  const bookIds = k.extras.entries.filter((e) => e.recipe_id === id).map((e) => e.cookbook_id);
+  const books = k.extras.cookbooks.filter((b) => bookIds.includes(b.id));
+  const toBuy = m.need.filter((i) => !i.onList);
+  const time = fmtMinutes(recipe.total_minutes);
+
+  const run = async (f: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await f();
+    } catch {
+      k.toast("That didn’t save. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-[560px]">
+      <div className="relative">
+        <RecipePhoto recipe={recipe} className={recipe.image_url ? "h-[230px] w-full" : "h-[110px] w-full"} />
+        <div className="absolute left-4 top-4">
+          <BackButton />
+        </div>
+        <Link href={`/recipes/${id}/edit`} aria-label="Edit recipe" className="card absolute right-4 top-4 flex h-11 w-11 items-center justify-center !rounded-[14px]">
+          <Pencil size={19} aria-hidden />
+        </Link>
+      </div>
+
+      <main className="flex flex-col gap-5 px-5 pt-4">
+        <div className="flex flex-col gap-2.5">
+          <h1 className="d m-0 text-[28px] font-extrabold leading-[1.08]">{recipe.title}</h1>
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-sm text-muted">
+            <StatusChip tone={m.ready ? "ok" : "warn"}>{m.label}</StatusChip>
+            {time && (
+              <span className="inline-flex items-center gap-1.5">
+                <Clock size={16} aria-hidden />
+                {time}
+              </span>
+            )}
+            {recipe.servings && (
+              <span className="inline-flex items-center gap-1.5">
+                <Users size={16} aria-hidden />
+                {/^\d+$/.test(recipe.servings) ? `Serves ${recipe.servings}` : recipe.servings}
+              </span>
+            )}
+          </div>
+          {isWebLink(recipe.source_url) && (
+            <a href={recipe.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[32px] items-center gap-1.5 self-start text-sm font-bold text-primary">
+              Original recipe on {host(recipe.source_url)}
+              <ExternalLink size={15} aria-hidden />
+            </a>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {books.map((b) => (
+              <Link key={b.id} href={`/recipes/cookbook/${b.id}`} className="flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-bold" style={{ background: bookColor(b.color).tint, color: bookColor(b.color).ink }}>
+                <BookOpen size={14} aria-hidden />
+                {b.name}
+              </Link>
+            ))}
+            <button type="button" onClick={() => setBooksOpen(true)} className="flex h-9 items-center gap-1.5 rounded-full bg-surface px-3 text-[13px] font-bold text-primary shadow-soft">
+              <Plus size={14} strokeWidth={2.6} aria-hidden />
+              {books.length ? "Cookbooks" : "Add to a cookbook"}
+            </button>
+          </div>
+        </div>
+
+        {recipe.ingredients.length > 0 && (
+          <section aria-labelledby="ing-h" className="flex flex-col gap-2.5">
+            <h2 id="ing-h" className="d m-0 text-[21px] font-extrabold">
+              Ingredients
+            </h2>
+            {m.need.length > 0 && (
+              <button type="button" disabled={busy || toBuy.length === 0} onClick={() => run(() => addIngredients(toBuy))} className="btn-primary h-[52px] text-[15px]">
+                {toBuy.length === 0 ? <Check size={20} aria-hidden /> : <ShoppingCart size={20} strokeWidth={1.9} aria-hidden />}
+                {toBuy.length === 0 ? "Everything missing is on your list" : `Add ${toBuy.length} missing to my list`}
+              </button>
+            )}
+            <div className="card overflow-hidden py-1">
+              {m.items.map((it, i) => (
+                <div key={i}>
+                  {it.ingredient.group && it.ingredient.group !== m.items[i - 1]?.ingredient.group && <div className="border-t border-divider px-4 pb-0.5 pt-3 text-[13px] font-bold text-muted first:border-t-0">{it.ingredient.group}</div>}
+                  <IngredientRow item={it} label={m.items.some((o) => o !== it && o.ingredient.text === it.ingredient.text) ? titleCase(it.ingredient.name) : it.ingredient.text} busy={busy} onAdd={() => run(() => addIngredients([it]))} onMatch={() => setMatch(it)} first={i === 0} />
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {recipe.steps.length > 0 && (
+          <section aria-labelledby="steps-h" className="flex flex-col gap-3">
+            <h2 id="steps-h" className="d m-0 text-[21px] font-extrabold">
+              Instructions
+            </h2>
+            <ol className="m-0 flex list-none flex-col gap-4 p-0">
+              {recipe.steps.map((s, i) => (
+                <li key={i} className="flex gap-3.5">
+                  <span className="d flex h-8 w-8 flex-none items-center justify-center rounded-full bg-ink text-[15px] font-extrabold text-accent">{i + 1}</span>
+                  <p className="m-0 min-w-0 flex-1 pt-1 text-[17px] leading-[1.5]">{s}</p>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+
+        {recipe.notes && (
+          <section className="rounded-[22px] bg-warn-tint p-4">
+            <h2 className="m-0 text-sm font-bold text-warn-ink">Your notes</h2>
+            <p className="m-0 mt-1 whitespace-pre-wrap text-[15px] leading-relaxed text-[#5C2A04]">{recipe.notes}</p>
+          </section>
+        )}
+
+        {confirm ? (
+          <div className="card flex flex-col gap-3 p-4">
+            <p className="m-0 text-[15px] font-bold">Delete “{recipe.title}”?</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" autoFocus onClick={() => setConfirm(false)} className="h-12 rounded-[14px] bg-chip font-bold">
+                Keep
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    const undo = await deleteRecipe(recipe, bookIds);
+                    router.replace("/recipes");
+                    await k.reload();
+                    k.toast("Recipe deleted", undo);
+                  })
+                }
+                className="h-12 rounded-[14px] bg-danger font-bold text-white"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" onClick={() => setConfirm(true)} className="flex h-12 items-center justify-center gap-2 text-sm font-bold text-danger-ink">
+            <Trash2 size={17} aria-hidden />
+            Delete recipe
+          </button>
+        )}
+      </main>
+
+      {match && <MatchSheet item={match} onClose={() => setMatch(null)} />}
+      {booksOpen && <BooksSheet householdId={recipe.household_id} recipeId={id} current={bookIds} onClose={() => setBooksOpen(false)} />}
+    </div>
+  );
+}
+
+function IngredientRow({ item, label, busy, onAdd, onMatch, first }: { item: IngredientStatus; label: string; busy: boolean; onAdd: () => void; onMatch: () => void; first: boolean }) {
+  const { status, ingredient, product } = item;
+  const ok = status === "have" || status === "staple";
+  const buy = status === "missing" || status === "low" || status === "optional";
+  return (
+    <div className={`flex min-h-[58px] items-center gap-3 px-4 py-2 ${first ? "" : "border-t border-divider"}`}>
+      <span aria-hidden className={`flex h-6 w-6 flex-none items-center justify-center rounded-full ${ok ? "bg-primary text-white" : status === "low" ? "bg-warn-tint text-warn-ink" : "border-2 border-[#CBD5CC]"}`}>
+        {ok ? <Check size={14} strokeWidth={3.2} /> : status === "low" ? <span className="text-sm font-extrabold">!</span> : null}
+      </span>
+      <button type="button" onClick={onMatch} aria-label={`${label}. Change what this matches`} className="flex min-w-0 flex-1 flex-col text-left">
+        <span className="text-[16px] font-semibold leading-snug">{label}</span>
+        <span className={`text-[13px] ${status === "low" ? "font-semibold text-warn-ink" : "text-muted"}`}>
+          {product && status !== "staple" ? product.name : null}
+          {product && status !== "staple" && item.detail ? " · " : null}
+          {item.detail ?? (product ? "" : "Not in your kitchen")}
+          {!item.detail && product ? " · None left" : null}
+        </span>
+      </button>
+      {buy &&
+        (item.onList ? (
+          <span className="flex-none text-[13px] font-bold text-primary">On list</span>
+        ) : (
+          <button type="button" disabled={busy} aria-label={`Add ${ingredient.name} to list`} onClick={onAdd} className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-chip text-primary">
+            <Plus size={20} strokeWidth={2.4} aria-hidden />
+          </button>
+        ))}
+    </div>
+  );
+}
+
+/** Fix a wrong match once; every recipe with that ingredient follows. */
+function MatchSheet({ item, onClose }: { item: IngredientStatus; onClose: () => void }) {
+  const k = useKitchen();
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const householdId = k.settings.household_id;
+  const save = async (f: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await f();
+      await k.reload();
+      onClose();
+    } catch {
+      k.toast("That didn’t save. Try again.");
+      setBusy(false);
+    }
+  };
+  const set = (p: Product | null) => save(() => saveMatches(householdId, "recipe", [{ raw: item.ingredient.name, productId: p?.id ?? null }]));
+  return (
+    <Sheet title="Which one is it?" onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        <p className="m-0 text-[15px] leading-relaxed">
+          <strong>{item.ingredient.name}</strong>{" "}
+          {item.product ? (
+            <>
+              is matched to <strong>{item.product.name}</strong>.
+            </>
+          ) : (
+            "isn’t matched to anything in your kitchen."
+          )}
+        </p>
+        <ProductCombobox id="match-in" value={q} onChange={setQ} onPick={set} chosenId={null} placeholder="Search your products…" compact />
+        {item.product && (
+          <button type="button" disabled={busy} onClick={() => set(null)} className="btn-ghost h-12 rounded-2xl text-[15px]">
+            None of these, I don’t have it
+          </button>
+        )}
+        {item.confirmed && (
+          <button type="button" disabled={busy} onClick={() => save(() => forgetMatch(householdId, "recipe", item.ingredient.name))} className="h-11 text-sm font-bold text-primary">
+            Go back to automatic matching
+          </button>
+        )}
+        <p className="m-0 text-[13px] text-muted">Splooshly remembers this for every recipe.</p>
+      </div>
+    </Sheet>
+  );
+}
+
+function BooksSheet({ householdId, recipeId, current, onClose }: { householdId: string; recipeId: string; current: string[]; onClose: () => void }) {
+  const k = useKitchen();
+  const [sel, setSel] = useState(current);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Sheet
+      title="Cookbooks"
+      onClose={onClose}
+      footer={
+        <button
+          type="button"
+          disabled={busy}
+          className="btn-primary h-[52px] w-full text-base"
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await setRecipeCookbooks(householdId, recipeId, sel, current);
+              await k.reload();
+              onClose();
+            } catch {
+              k.toast("That didn’t save. Try again.");
+              setBusy(false);
+            }
+          }}
+        >
+          Save
+        </button>
+      }
+    >
+      <CookbookPicker selected={sel} onChange={setSel} />
+    </Sheet>
+  );
+}

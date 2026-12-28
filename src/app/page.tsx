@@ -13,6 +13,8 @@ import { CATEGORIES, type InventoryItem, type Product, hasRealExpiry } from "@/l
 import { formatQty, formatStored } from "@/lib/units";
 import { daysUntil, expiryChip, fmtDay } from "@/lib/dates";
 import { CategoryIcon, CategoryTile, Spinner, StatusChip, Wordmark } from "@/components/ui";
+import { RecipeRow } from "@/components/recipes";
+import { rankRecipes } from "@/lib/recipes";
 import UseSheet from "@/components/UseSheet";
 
 export default function HomePage() {
@@ -47,6 +49,9 @@ export default function HomePage() {
     k.packages.forEach((p) => (c[p.category] = (c[p.category] ?? 0) + 1));
     return c;
   }, [k.packages]);
+
+  // Recipes worth a look tonight: ready, or nearly.
+  const ideas = useMemo(() => rankRecipes(k.extras.recipes, k.view).filter((m) => m.need.length <= 2).slice(0, 2), [k.extras.recipes, k.view]);
 
   const results = useMemo(() => {
     if (!q.trim()) return [];
@@ -235,6 +240,22 @@ export default function HomePage() {
                   );
                 })}
                 {useSoon.length > 6 && <p className="text-center text-sm text-muted">+{useSoon.length - 6} more in your kitchen</p>}
+              </section>
+            )}
+
+            {ideas.length > 0 && (
+              <section aria-labelledby="make-h" className="flex flex-col gap-2.5">
+                <div className="flex items-baseline justify-between">
+                  <h2 id="make-h" className="eyebrow">
+                    What can I make?
+                  </h2>
+                  <Link href="/recipes" className="text-sm font-bold text-primary">
+                    See all
+                  </Link>
+                </div>
+                {ideas.map((m) => (
+                  <RecipeRow key={m.recipe.id} match={m} />
+                ))}
               </section>
             )}
 

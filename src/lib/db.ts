@@ -26,11 +26,12 @@ import {
 import { findExact, normalizedKey, pickDisplayName } from "./normalize";
 import { toBase, unitKind } from "./units";
 import { parseDay, todayISO } from "./dates";
+import { type Extras, loadExtras, moveMatches } from "./extras";
 
 const PAGE = 1000;
 
 /** Supabase caps a select at 1000 rows; page through everything. */
-async function fetchAll<T>(table: string, householdId: string, order = "created_at"): Promise<T[]> {
+export async function fetchAll<T>(table: string, householdId: string, order = "created_at", tie = "id"): Promise<T[]> {
   const out: T[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase
@@ -38,7 +39,7 @@ async function fetchAll<T>(table: string, householdId: string, order = "created_
       .select("*")
       .eq("household_id", householdId)
       .order(order, { ascending: true })
-      .order("id", { ascending: true })
+      .order(tie, { ascending: true })
       .range(from, from + PAGE - 1);
     if (error) throw error;
     out.push(...((data ?? []) as T[]));
@@ -75,6 +76,7 @@ export interface KitchenData {
   events: UsageLogEntry[];
   list: ShoppingListItem[];
   settings: HouseholdSettings;
+  extras: Extras;
 }
 
 /** True when the redesign migration hasn't been run on this database yet. */
@@ -85,12 +87,13 @@ export async function schemaMissing() {
 }
 
 export async function loadKitchen(householdId: string): Promise<KitchenData> {
-  const [products, packages, events, list, settingsRes] = await Promise.all([
+  const [products, packages, events, list, settingsRes, extras] = await Promise.all([
     fetchAll<Product>("products", householdId),
     fetchAll<InventoryItem>("inventory_items", householdId),
     fetchAll<UsageLogEntry>("usage_log", householdId),
     fetchAll<ShoppingListItem>("shopping_list", householdId),
     supabase.from("household_settings").select("*").eq("household_id", householdId).maybeSingle(),
+    loadExtras(householdId),
   ]);
   if (settingsRes.error) throw settingsRes.error;
   return {
@@ -99,6 +102,7 @@ export async function loadKitchen(householdId: string): Promise<KitchenData> {
     events: events.map(normEvent).sort((a, b) => (eventTime(a) < eventTime(b) ? -1 : 1)),
     list,
     settings: (settingsRes.data as HouseholdSettings | null) ?? { household_id: householdId, ...DEFAULT_SETTINGS },
+    extras,
   };
 }
 
@@ -562,6 +566,7 @@ export async function mergeProducts(survivor: Product, loser: Product, userId: s
     const { error } = await supabase.from(table).update(patch).eq("product_id", loser.id);
     if (error) throw error;
   }
+  await moveMatches(survivor.id, loser.id);
   const aliases = Array.from(new Set([...survivor.aliases, loser.name, ...loser.aliases])).filter((a) => a !== survivor.name);
   const { error: e1 } = await supabase.from("products").update({ aliases }).eq("id", survivor.id);
   if (e1) throw e1;
@@ -599,7 +604,7 @@ export async function saveSettings(s: HouseholdSettings) {
 // ---------------------------------------------------------------------------
 export async function addToList(
   householdId: string,
-  item: { name: string; category: Category; productId: string | null; quantityText: string | null; source: "manual" | "suggested" },
+  item: { name: string; category: Category; productId: string | null; quantityText: string | null; source: ShoppingListItem["source"] },
   userId: string | null
 ) {
   const { error } = await supabase.from("shopping_list").insert({

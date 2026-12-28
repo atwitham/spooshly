@@ -9,6 +9,10 @@ A kitchen and home inventory app for you and your wife, installed straight to yo
 - **Home essentials** additionally get a quantity stepper (−/+) so you can nudge the count down as you use something without fully restocking it.
 - **Shopping list**: fed entirely by Restock. Tap Purchased once it's bought, and it disappears.
 - **Meat usage analytics**: pick 1, 3, 9, or 12 months and see average pounds-per-week consumed, per meat type, based on real removal history.
+- **Recipe box**: paste a link and Splooshly saves the ingredients, the steps and the original link. Group recipes into your own cookbooks, paste text, or write one yourself.
+- **What can I make?**: saved recipes ranked by what's in the kitchen, with what's missing one tap from the shopping list. Recipes that use food expiring this week come first.
+- **Receipt import**: take a photo or choose a screenshot. The text is read on the phone itself, you check the items, and they go into the kitchen and off the list.
+- **Send to Kroger** (optional): fills your Kroger cart from the shopping list. You check out with Kroger.
 - **Search**: a global search tab, plus a live search box at the top of every category.
 - **Add items** by scanning a barcode (free auto-lookup of the product name), snapping a photo (optional AI identification), or typing manually.
 - **Two-person login**, so only you and your wife can see or edit your household's inventory.
@@ -31,6 +35,23 @@ v2 adds canonical products, Use vs Delete, Insights with a meat runway, restock 
 If the new code is deployed before step 1, the app shows a "One database step first" screen instead of loading. Nothing is touched until the SQL has run.
 
 Run the math tests with `npm test`.
+
+## Recipes, cookbooks, receipts and Kroger (Dec 2026)
+
+1. In Supabase › SQL Editor, run all of `supabase/migrations/2026-12-27_recipes_receipts_kroger.sql`. It only adds tables and columns, and it's safe to run twice. Until it's run, the new screens show a "One database step first" note and the rest of the app works as before.
+2. To undo it, run `2026-12-27_recipes_receipts_kroger_UNDO.sql`. That deletes saved recipes and cookbooks, but no kitchen items.
+
+None of this uses a paid service. Recipe links are read from the recipe data that sites publish (`src/lib/recipeImport.ts`). Receipts are read on the phone with [Tesseract](https://github.com/naptha/tesseract.js), whose files are copied into `public/ocr` at build time.
+
+### Send to Kroger
+
+The button on the shopping list appears once these are set:
+
+1. Create a free account at developer.kroger.com and register an app with the **Products**, **Locations** and **Cart** APIs. Set its redirect URI to `https://<your app address>/api/kroger/callback`.
+2. In Vercel › Settings › Environment Variables, add `KROGER_CLIENT_ID` and `KROGER_CLIENT_SECRET`, then redeploy.
+3. On each phone, tap **Send to Kroger** and sign in to Kroger once.
+
+Kroger's public API can add to a cart, but it can't read the cart or place an order.
 
 ## Cost
 
@@ -119,6 +140,5 @@ Open http://localhost:3000. To test camera features (barcode scanning, photo cap
 ## Ideas for later, if useful
 
 - Push notifications a few days before something expires (Supabase Edge Functions + a cron job).
-- A "what can I make?" view that cross-references a recipe's ingredient list against current inventory.
 - Barcode scanning for quick removal, not just adding (scan what you just used).
 - Auto-adding low or expired items to the shopping list without a manual Restock tap.

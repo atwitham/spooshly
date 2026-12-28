@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, House, LayoutGrid, Plus, ShoppingCart } from "lucide-react";
+import { BarChart3, ChefHat, House, LayoutGrid, Plus, ShoppingCart } from "lucide-react";
 
 const tabs = [
   { href: "/", label: "Home", Icon: House, match: (p: string) => p === "/" },
   { href: "/kitchen", label: "Kitchen", Icon: LayoutGrid, match: (p: string) => p.startsWith("/kitchen") || p.startsWith("/category") },
+  { href: "/recipes", label: "Recipes", Icon: ChefHat, match: (p: string) => p.startsWith("/recipes") },
   null,
-  { href: "/list", label: "List", Icon: ShoppingCart, match: (p: string) => p.startsWith("/list") },
+  { href: "/list", label: "List", Icon: ShoppingCart, match: (p: string) => p.startsWith("/list") || p.startsWith("/receipt") },
   { href: "/insights", label: "Insights", Icon: BarChart3, match: (p: string) => p.startsWith("/insights") },
 ];
 
@@ -31,7 +32,7 @@ export default function NavBar() {
               key="add"
               href="/add"
               aria-label="Add item"
-              className="flex h-[54px] w-[54px] items-center justify-center rounded-full bg-accent text-ink"
+              className="mx-0.5 flex h-[54px] w-[54px] flex-none items-center justify-center rounded-full bg-accent text-ink"
               style={{ boxShadow: "0 0 0 5px rgba(199,240,107,.16)" }}
             >
               <Plus size={26} strokeWidth={2.6} aria-hidden />
@@ -43,7 +44,7 @@ export default function NavBar() {
             key={t.href}
             href={t.href}
             aria-current={on ? "page" : undefined}
-            className={`relative flex h-[52px] w-[58px] flex-col items-center justify-center gap-0.5 rounded-2xl text-[11px] ${
+            className={`relative flex h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-[11px] ${
               on ? "font-extrabold text-white" : "font-semibold text-[#A9BDB1]"
             }`}
           >

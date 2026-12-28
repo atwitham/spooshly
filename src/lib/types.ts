@@ -94,7 +94,7 @@ export interface InventoryItem {
   expiration_date: string | null;
   added_at: string | null;
   storage: StorageLocation | null;
-  source: "manual" | "barcode" | "photo" | "shopping_list" | null;
+  source: "manual" | "barcode" | "photo" | "shopping_list" | "receipt" | null;
   barcode: string | null;
   photo_url: string | null;
   notes: string | null;
@@ -134,8 +134,10 @@ export interface ShoppingListItem {
   item_name: string;
   category: Category;
   quantity_text: string | null;
-  source: "manual" | "suggested";
+  source: "manual" | "suggested" | "recipe";
   checked: boolean;
+  /** When it was last sent to the Kroger cart. */
+  kroger_sent_at?: string | null;
   added_by: string | null;
   created_at: string;
 }
@@ -162,6 +164,10 @@ export interface HouseholdSettings {
   last_trip_at: string | null;
   /** How much fits in the freezer, in grams. null = not set. */
   freezer_capacity_g?: number | null;
+  /** Foods recipes can assume you have. null = the standard list. */
+  staples?: string[] | null;
+  kroger_location_id?: string | null;
+  kroger_location_name?: string | null;
 }
 
 export const DEFAULT_SETTINGS: Omit<HouseholdSettings, "household_id"> = {
