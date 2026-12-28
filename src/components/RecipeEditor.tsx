@@ -1,0 +1,228 @@
+"use client";
+
+import { useState } from "react";
+import { ArrowDown, ArrowUp, ExternalLink, Plus, X } from "lucide-react";
+import { type Ingredient, parseIngredientLine } from "@/lib/ingredients";
+import type { RecipeInput } from "@/lib/extras";
+import { FullScreen, centerOnFocus } from "./ui";
+import { CookbookPicker, RecipePhoto } from "./recipes";
+
+export interface EditorDraft {
+  recipe: RecipeInput;
+  cookbookIds: string[];
+}
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "the original";
+  }
+};
+
+type Line = { id: number; text: string; group: string | null; from: Ingredient[] };
+let nextId = 1;
+
+/** Ingredient rows show the recipe's own wording; a line that made two ingredients ("salt and pepper") is one row. */
+function toLines(list: Ingredient[]): Line[] {
+  const out: Line[] = [];
+  for (const i of list) {
+    const last = out[out.length - 1];
+    if (last && last.text === i.text && last.group === (i.group ?? null) && !last.from.some((x) => x.name === i.name)) last.from.push(i);
+    else out.push({ id: nextId++, text: i.text, group: i.group ?? null, from: [i] });
+  }
+  return out;
+}
+
+/** Review an import, write one by hand, or edit a saved recipe. */
+export default function RecipeEditor({
+  title,
+  initial,
+  saveLabel,
+  onCancel,
+  onSave,
+}: {
+  title: string;
+  initial: EditorDraft;
+  saveLabel: string;
+  onCancel: () => void;
+  onSave: (d: EditorDraft) => Promise<void>;
+}) {
+  const r0 = initial.recipe;
+  const [name, setName] = useState(r0.title);
+  const [servings, setServings] = useState(r0.servings ?? "");
+  const [minutes, setMinutes] = useState(r0.total_minutes ? String(r0.total_minutes) : "");
+  const [lines, setLines] = useState<Line[]>(() => (r0.ingredients.length ? toLines(r0.ingredients) : [{ id: nextId++, text: "", group: null, from: [] }]));
+  const [steps, setSteps] = useState<{ id: number; text: string }[]>(() => (r0.steps.length ? r0.steps : [""]).map((text) => ({ id: nextId++, text })));
+  const [notes, setNotes] = useState(r0.notes ?? "");
+  const [books, setBooks] = useState(initial.cookbookIds);
+  const [link, setLink] = useState(r0.source_url ?? "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function save() {
+    if (busy) return;
+    if (!name.trim()) return setErr("Give the recipe a name.");
+    let source: string | null = null;
+    if (link.trim()) {
+      try {
+        const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(link.trim()) ? link.trim() : `https://${link.trim()}`);
+        if (!/^https?:$/.test(u.protocol) || !u.hostname.includes(".")) throw new Error();
+        source = u.toString();
+      } catch {
+        return setErr("The original link doesn’t look like a web address.");
+      }
+    }
+    setBusy(true);
+    setErr(null);
+    try {
+      const ingredients = lines.flatMap((l) => {
+        const t = l.text.trim();
+        if (!t) return [];
+        return l.from.length && l.from[0].text === t ? l.from : parseIngredientLine(t, l.group);
+      });
+      await onSave({
+        recipe: { ...r0, title: name, servings: servings.trim() || null, total_minutes: Number(minutes) > 0 ? Math.round(Number(minutes)) : null, ingredients, steps: steps.map((s) => s.text.trim()).filter(Boolean), notes, source_url: source },
+        cookbookIds: books,
+      });
+    } catch (e) {
+      setErr(e instanceof Error && e.message ? e.message : "Couldn’t save. Try again.");
+      setBusy(false);
+    }
+  }
+
+  const header = (
+    <header className="flex items-center justify-between gap-2 px-4 pb-2 pt-3.5">
+      <button type="button" onClick={onCancel} className="btn-ghost h-11 px-3.5 text-[15px]">
+        Cancel
+      </button>
+      <h1 className="d m-0 truncate text-[19px] font-extrabold">{title}</h1>
+      <button type="button" onClick={save} disabled={busy} className="btn-primary h-11 rounded-[14px] px-[18px] text-[15px]">
+        Save
+      </button>
+    </header>
+  );
+  const footer = (
+    <>
+      {err && (
+        <p role="alert" className="mb-2 text-center text-sm font-semibold text-danger-ink">
+          {err}
+        </p>
+      )}
+      <button type="button" onClick={save} disabled={busy} className="btn-primary h-[54px] w-full rounded-[18px] text-base shadow-glow">
+        {busy ? "Saving…" : saveLabel}
+      </button>
+    </>
+  );
+  const area = "w-full resize-none rounded-2xl border-[1.5px] border-line bg-surface px-3.5 py-3 text-base leading-snug text-ink outline-none focus:border-primary";
+  const rows = (t: string, per: number) => Math.max(1, t.split("\n").reduce((s, l) => s + Math.max(1, Math.ceil(l.length / per)), 0));
+
+  return (
+    <FullScreen header={header} footer={footer}>
+      <div className="flex flex-col gap-5 px-5 pb-6 pt-2">
+        {r0.image_url && <RecipePhoto recipe={r0} className="h-44 w-full rounded-[22px]" />}
+        <label className="flex flex-col gap-1.5">
+          <span className="lbl">Recipe name</span>
+          <input className="fld" value={name} onChange={(e) => setName(e.target.value)} onFocus={centerOnFocus} placeholder="Sheet-pan chicken" />
+        </label>
+        <div className="grid grid-cols-2 gap-2.5">
+          <label className="flex flex-col gap-1.5">
+            <span className="lbl">Servings</span>
+            <input className="fld" value={servings} onChange={(e) => setServings(e.target.value)} onFocus={centerOnFocus} placeholder="4" />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="lbl">Total minutes</span>
+            <input className="fld" inputMode="numeric" value={minutes} onChange={(e) => setMinutes(e.target.value.replace(/\D/g, ""))} onFocus={centerOnFocus} placeholder="35" />
+          </label>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <span className="lbl">Cookbooks</span>
+          <CookbookPicker selected={books} onChange={setBooks} />
+        </div>
+
+        <section className="flex flex-col gap-2">
+          <h2 className="lbl m-0">Ingredients · one per line</h2>
+          {lines.map((l, i) => (
+            <div key={l.id} className="flex flex-col gap-2">
+              {l.group && l.group !== lines[i - 1]?.group && <span className="mt-1 text-sm font-bold">{l.group}</span>}
+              <div className="flex items-start gap-1.5">
+                <textarea
+                  aria-label={`Ingredient ${i + 1}`}
+                  rows={rows(l.text, 34)}
+                  className={area}
+                  value={l.text}
+                  placeholder="1 lb chicken breast"
+                  onChange={(e) => {
+                    // Pasting several lines makes several ingredients.
+                    const parts = e.target.value.split("\n");
+                    setLines((prev) => prev.flatMap((x) => (x.id !== l.id ? [x] : parts.map((text, j) => (j === 0 ? { ...x, text } : { id: nextId++, text, group: x.group, from: [] })))));
+                  }}
+                />
+                <button type="button" aria-label={`Remove ingredient ${i + 1}`} onClick={() => setLines((p) => p.filter((x) => x.id !== l.id))} className="flex h-12 w-10 flex-none items-center justify-center text-muted">
+                  <X size={18} aria-hidden />
+                </button>
+              </div>
+            </div>
+          ))}
+          <button type="button" onClick={() => setLines((p) => [...p, { id: nextId++, text: "", group: p[p.length - 1]?.group ?? null, from: [] }])} className="flex h-11 items-center gap-1.5 self-start text-[15px] font-bold text-primary">
+            <Plus size={18} strokeWidth={2.4} aria-hidden />
+            Add ingredient
+          </button>
+        </section>
+
+        <section className="flex flex-col gap-2">
+          <h2 className="lbl m-0">Steps</h2>
+          {steps.map((s, i) => (
+            <div key={s.id} className="flex items-start gap-2">
+              <span className="d mt-3 w-5 flex-none text-center text-base font-extrabold text-primary">{i + 1}</span>
+              <textarea aria-label={`Step ${i + 1}`} rows={Math.max(2, rows(s.text, 32))} className={area} value={s.text} placeholder="What to do" onChange={(e) => setSteps((p) => p.map((x) => (x.id === s.id ? { ...x, text: e.target.value } : x)))} />
+              <span className="flex flex-none flex-col">
+                <button type="button" aria-label={`Remove step ${i + 1}`} onClick={() => setSteps((p) => p.filter((x) => x.id !== s.id))} className="flex h-10 w-9 items-center justify-center text-muted">
+                  <X size={18} aria-hidden />
+                </button>
+                {i > 0 && (
+                  <button type="button" aria-label={`Move step ${i + 1} up`} onClick={() => setSteps((p) => swap(p, i, i - 1))} className="flex h-9 w-9 items-center justify-center text-muted">
+                    <ArrowUp size={17} aria-hidden />
+                  </button>
+                )}
+                {i === 0 && steps.length > 1 && (
+                  <button type="button" aria-label="Move step 1 down" onClick={() => setSteps((p) => swap(p, 0, 1))} className="flex h-9 w-9 items-center justify-center text-muted">
+                    <ArrowDown size={17} aria-hidden />
+                  </button>
+                )}
+              </span>
+            </div>
+          ))}
+          <button type="button" onClick={() => setSteps((p) => [...p, { id: nextId++, text: "" }])} className="flex h-11 items-center gap-1.5 self-start text-[15px] font-bold text-primary">
+            <Plus size={18} strokeWidth={2.4} aria-hidden />
+            Add step
+          </button>
+        </section>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="lbl">Your notes</span>
+          <textarea className={area} rows={Math.max(2, rows(notes, 38))} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Double the garlic next time" />
+        </label>
+        <div className="flex flex-col gap-1.5">
+          <label className="flex flex-col gap-1.5">
+            <span className="lbl">Original link</span>
+            <input className="fld !text-[15px]" type="url" inputMode="url" autoCapitalize="none" value={link} onChange={(e) => setLink(e.target.value)} onFocus={centerOnFocus} placeholder="https://" />
+          </label>
+          {r0.source_url && link === r0.source_url && (
+            <a href={r0.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 self-start py-1 text-sm font-bold text-primary">
+              Open on {hostOf(r0.source_url)}
+              <ExternalLink size={14} aria-hidden />
+            </a>
+          )}
+        </div>
+      </div>
+    </FullScreen>
+  );
+}
+
+function swap<T>(a: T[], i: number, j: number) {
+  const b = [...a];
+  [b[i], b[j]] = [b[j], b[i]];
+  return b;
+}

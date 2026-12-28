@@ -189,7 +189,7 @@ export default function SettingsPage() {
         <button type="button" onClick={() => supabase.auth.signOut()} className="btn-ghost h-[52px] rounded-2xl text-base font-bold">
           Sign out
         </button>
-        <div className="text-center text-xs text-muted">Splooshly · v2.0</div>
+        <div className="text-center text-xs text-muted">Splooshly · v2.1</div>
       </main>
     </div>
   );

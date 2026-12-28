@@ -1,0 +1,176 @@
+/** Matching, recipe import, availability and receipt reading. Run: npm test */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { coreTokens, guessCategory, matchKey, matchProduct } from "../src/lib/match";
+import { amountLabel, parseIngredientLine, parseIngredientList } from "../src/lib/ingredients";
+import { minutesFromIso, recipeFromHtml, recipeFromText } from "../src/lib/recipeImport";
+import { checkRecipe, rankRecipes, type KitchenView, type Recipe } from "../src/lib/recipes";
+import { parseReceipt } from "../src/lib/receipt";
+import { checkUrl, isPublicAddress } from "../src/lib/server/fetchPage";
+import { flattenLight, targetSize } from "../src/lib/imagePrep";
+import { normalizedKey } from "../src/lib/normalize";
+import type { Category, Package, Product, Unit } from "../src/lib/types";
+import { unitKind } from "../src/lib/units";
+
+const NOW = new Date("2026-12-27T18:00:00");
+const prod = (name: string, category: Category, unit: Unit = "count", aliases: string[] = []): Product => ({
+  id: normalizedKey(name), household_id: "h", name, normalized_key: normalizedKey(name), aliases, category,
+  unit_kind: unitKind(unit), display_unit: unit, default_package_size: null, default_shelf_life_days: null, is_meat: category === "meat", created_at: "", updated_at: "",
+});
+const PRODUCTS = [
+  prod("Boneless Chicken Breast", "meat", "oz"), prod("Chicken Thighs", "meat", "oz"), prod("Ground Beef", "meat", "lb"), prod("Raw Shrimp", "meat", "oz"),
+  prod("Ribeye Steak", "meat", "oz"), prod("Garlic Powder", "seasoning"), prod("Smoked Paprika", "seasoning"), prod("Ground Cumin", "seasoning"),
+  prod("Extra Virgin Olive Oil", "oil"), prod("Soy Sauce", "oil"), prod("Yellow Onion", "produce"), prod("Milk", "pantry"), prod("Butter", "pantry"),
+  prod("Toilet Paper", "essentials"), prod("White Rice", "pantry"), prod("Shredded Cheddar Cheese", "pantry"), prod("Broccoli", "produce"), prod("Sugar", "pantry"),
+];
+const find = (n: string, source: "recipe" | "receipt" = "recipe", saved: Parameters<typeof matchProduct>[2] = []) =>
+  matchProduct(n, PRODUCTS, saved, source).product?.name ?? null;
+
+test("recipe ingredients match the right products", () => {
+  const cases: [string, string | null][] = [
+    ["boneless, skinless chicken breasts", "Boneless Chicken Breast"], ["chicken breast", "Boneless Chicken Breast"], ["chicken thighs", "Chicken Thighs"],
+    ["lean ground beef", "Ground Beef"], ["large shrimp, peeled and deveined", "Raw Shrimp"], ["garlic powder", "Garlic Powder"], ["cumin", "Ground Cumin"], ["olive oil", "Extra Virgin Olive Oil"],
+    ["low-sodium soy sauce", "Soy Sauce"], ["red onion", "Yellow Onion"], ["whole milk", "Milk"], ["unsalted butter", "Butter"], ["rice", "White Rice"], ["cheddar cheese", "Shredded Cheddar Cheese"],
+    // must not match
+    ["garlic", null], ["chicken broth", null], ["coconut milk", null], ["peanut butter", null], ["rice vinegar", null], ["brown sugar", null], ["beef broth", null], ["vegetable oil", null], ["cream cheese", null], ["onion powder", null], ["green onions", null], ["pork chops", null], ["fish sauce", null], ["buttermilk", null],
+  ];
+  for (const [n, want] of cases) assert.equal(find(n), want, n);
+});
+
+test("a saved correction always wins", () => {
+  const saved = [{ source: "recipe" as const, raw_key: matchKey("red onion"), product_id: null }, { source: "receipt" as const, raw_key: matchKey("HRTG WHT 6PK"), product_id: "milk" }];
+  assert.equal(find("red onion", "recipe", saved), null);
+  assert.equal(find("HRTG WHT 6PK", "receipt", saved), "Milk");
+});
+
+test("ingredient lines", () => {
+  const p = (l: string) => parseIngredientLine(l).map((i) => [i.qty, i.unit, i.name, i.optional]);
+  assert.deepEqual(p("1 1/2 pounds boneless, skinless chicken breasts, cut into cubes"), [[1.5, "lb", "boneless, skinless chicken breasts", false]]);
+  assert.deepEqual(p("½ cup low-sodium soy sauce"), [[0.5, "cup", "low-sodium soy sauce", false]]);
+  assert.deepEqual(p("2½ cups all-purpose flour"), [[2.5, "cup", "all-purpose flour", false]]);
+  assert.deepEqual(p("1 (15 ounce) can black beans, rinsed and drained"), [[1, "can", "black beans", false]]);
+  assert.deepEqual(p("2 14.5-oz cans diced tomatoes"), [[2, "can", "diced tomatoes", false]]);
+  assert.deepEqual(p("3 cloves garlic, minced"), [[3, "clove", "garlic", false]]);
+  assert.deepEqual(p("2-3 tablespoons olive oil or butter"), [[3, "tbsp", "olive oil", false]]);
+  assert.deepEqual(p("Salt and freshly ground black pepper to taste"), [[null, null, "salt", false], [null, null, "black pepper", false]]);
+  assert.deepEqual(p("Chopped parsley, for garnish (optional)"), [[null, null, "Chopped parsley", true]]);
+  assert.deepEqual(p("Juice of 1 lemon"), [[null, null, "lemon", false]]);
+  assert.deepEqual(p("1 large yellow onion, diced"), [[1, null, "large yellow onion", false]]);
+  assert.deepEqual(p("1-1/2 tsp. kosher salt"), [[1.5, "tsp", "kosher salt", false]]);
+  assert.deepEqual(p("a pinch of cayenne"), [[1, "pinch", "cayenne", false]]);
+  assert.equal(amountLabel({ qty: 1.5, unit: "lb" }), "1½ lb");
+  assert.equal(amountLabel({ qty: 2, unit: "can" }), "2 cans");
+  const g = parseIngredientList(["For the sauce:", "1 cup milk"]);
+  assert.equal(g[0].group, "For the sauce");
+});
+
+const LD = (o: unknown) => `<html><head><script type="application/ld+json">${JSON.stringify(o)}</script></head><body></body></html>`;
+test("imports structured recipe data", () => {
+  const r = recipeFromHtml(
+    LD({ "@graph": [{ "@type": "WebPage" }, { "@type": ["Recipe"], name: "Mom&#39;s Tacos", image: [{ url: "/taco.jpg" }], recipeYield: ["4", "4 servings"], prepTime: "PT10M", cookTime: "PT1H",
+      recipeIngredient: ["1 lb ground beef", "8 taco shells"], recipeInstructions: [{ "@type": "HowToSection", name: "Cook", itemListElement: [{ "@type": "HowToStep", text: "Brown the <b>beef</b>." }, { "@type": "HowToStep", text: "Fill shells &amp; serve." }] }] }] }),
+    "https://example.com/tacos"
+  )!;
+  assert.equal(r.title, "Mom's Tacos");
+  assert.equal(r.image_url, "https://example.com/taco.jpg");
+  assert.equal(r.servings, "4 servings");
+  assert.equal(r.total_minutes, 70);
+  assert.deepEqual(r.steps, ["Brown the beef.", "Fill shells & serve."]);
+  assert.equal(r.ingredients.length, 2);
+  assert.equal(recipeFromHtml("<html><body>No recipe</body></html>", null), null);
+  assert.equal(minutesFromIso("P0DT0H25M"), 25);
+});
+
+test("reads pasted recipe text", () => {
+  const r = recipeFromText("Weeknight Chili\nServes 6\n\nIngredients\n1 lb ground beef\n2 cans kidney beans\n\nDirections\n1. Brown the beef.\n2. Add beans and simmer.\n\nNotes\nFreezes well.")!;
+  assert.equal(r.title, "Weeknight Chili");
+  assert.equal(r.servings, "6");
+  assert.equal(r.ingredients.length, 2);
+  assert.deepEqual(r.steps, ["Brown the beef.", "Add beans and simmer."]);
+});
+
+const pkg = (p: string, quantity: number, unit: Unit, expires: string | null = null): Package => {
+  const product = PRODUCTS.find((x) => x.name === p)!;
+  return { id: p + quantity, household_id: "h", product_id: product.id, name: p, category: product.category, quantity, unit, original_quantity: quantity, expiration_date: expires, added_at: null, storage: null, source: null, barcode: null, photo_url: null, notes: null, added_by: null, created_at: "", updated_at: "" };
+};
+const rec = (title: string, lines: string[]): Recipe => ({ id: title, household_id: "h", title, source_url: null, image_url: null, servings: null, total_minutes: null, ingredients: parseIngredientList(lines), steps: [], notes: null, added_by: null, created_at: "", updated_at: "" });
+
+test("what can I make: ready, short, missing, expiring first", () => {
+  const v: KitchenView = {
+    products: PRODUCTS, matches: [], staples: ["salt", "water", "black pepper"], now: NOW,
+    packages: [pkg("Boneless Chicken Breast", 24, "oz", "2027-05-01"), pkg("Ground Beef", 0.5, "lb", "2027-05-01"), pkg("Broccoli", 1, "count", "2026-12-30"), pkg("Soy Sauce", 1, "count"), pkg("White Rice", 1, "count"), pkg("Yellow Onion", 2, "count", "2026-12-01")],
+    list: [{ product_id: null, item_name: "Limes", checked: false }],
+  };
+  const stir = checkRecipe(rec("Stir fry", ["1 lb chicken breast", "1 head broccoli", "1/4 cup soy sauce", "2 cups rice", "Salt and pepper"]), v);
+  assert.equal(stir.label, "Ready to make");
+  assert.deepEqual(stir.useSoon.map((p) => p.name), ["Broccoli"]);
+  const beef = checkRecipe(rec("Burgers", ["1 lb ground beef", "1 onion", "1 lime"]), v);
+  assert.deepEqual(beef.items.map((i) => i.status), ["low", "missing", "missing"]);
+  assert.equal(beef.items[1].detail, "What you have is past its date");
+  assert.equal(beef.items[2].onList, true);
+  assert.equal(beef.label, "Missing 3 items");
+  const ranked = rankRecipes([rec("Burgers", ["1 lb ground beef", "1 onion"]), rec("Plain chicken", ["8 oz chicken breast"]), rec("Chicken broccoli", ["8 oz chicken breast", "1 head broccoli"])], v);
+  assert.deepEqual(ranked.map((r) => r.recipe.title), ["Chicken broccoli", "Plain chicken", "Burgers"]);
+});
+
+test("Kroger-style receipt", () => {
+  const items = parseReceipt(`KROGER
+1234 MAIN ST
+Your cashier was CHEC 502
+1.87 lb @ 4.99 /lb
+WT KRO BNLS CHKN BRST   9.33 F
+KRO GRND BEEF 80/20     5.99 F
+2 @ 2.49
+KRO 2% MLK              4.98 F
+SC KROGER SAVINGS       1.00-
+SHRD CHDR CHS 8 OZ      2.50 F
+YLW ONION               0.99 F
+CHRMN TLT PPR 12 CT    14.99 T
+BRCLI CRWNS             1.79 F
+TAX                     1.20
+**** BALANCE           41.57
+VISA                   41.57`);
+  const got = items.map((i) => [i.name, i.count, i.size, i.unit]);
+  assert.equal(items.length, 7, JSON.stringify(got));
+  assert.deepEqual(got[0].slice(1), [1, 1.87, "lb"]);
+  assert.equal(find(items[0].raw, "receipt"), "Boneless Chicken Breast");
+  assert.equal(find(items[1].raw, "receipt"), "Ground Beef");
+  assert.equal(items[2].count, 2);
+  assert.equal(find(items[2].raw, "receipt"), "Milk");
+  assert.equal(find(items[3].raw, "receipt"), "Shredded Cheddar Cheese");
+  assert.equal(find(items[4].raw, "receipt"), "Yellow Onion");
+  assert.equal(find(items[5].raw, "receipt"), "Toilet Paper");
+  assert.equal(find(items[6].raw, "receipt"), "Broccoli");
+});
+
+test("digital receipt with details under the item", () => {
+  const items = parseReceipt("Items (3)\nKroger® Boneless Skinless Chicken Breasts\nQty: 2\n$11.98\nFresh Limes\nQty: 4\n$1.00\nSimple Truth Organic® Baby Spinach 5 oz\n$3.49\nSubtotal $16.47");
+  assert.deepEqual(items.map((i) => [i.count, i.size, i.unit]), [[2, null, null], [4, null, null], [1, 5, "oz"]]);
+  assert.equal(find(items[0].raw, "receipt"), "Boneless Chicken Breast");
+});
+
+test("category guesses", () => {
+  const cases: [string, Category][] = [["chicken broth", "pantry"], ["garlic powder", "seasoning"], ["pork chops", "meat"], ["limes", "produce"], ["tomato sauce", "oil"], ["paper towels", "essentials"], ["bell pepper", "produce"], ["sesame oil", "oil"], ["taco shells", "other"]];
+  for (const [n, c] of cases) assert.equal(guessCategory(n), c, n);
+  assert.deepEqual(coreTokens("boneless skinless chicken breasts"), ["chicken", "breast"]);
+});
+
+test("links can only reach public websites", () => {
+  for (const ip of ["127.0.0.1", "10.1.2.3", "192.168.1.1", "172.20.0.1", "169.254.169.254", "0.0.0.0", "100.64.1.1", "::1", "::", "::ffff:10.0.0.1", "::ffff:7f00:1", "fe80::1", "fd00::1", "64:ff9b::a00:1", "2002:a00:1::", "2001:db8::1", "2001:0:1::"])
+    assert.equal(isPublicAddress(ip), false, ip);
+  for (const ip of ["8.8.8.8", "151.101.1.1", "2606:4700::6810:84e5", "2a04:4e42::81"]) assert.equal(isPublicAddress(ip), true, ip);
+  for (const u of ["file:///etc/passwd", "http://localhost/x", "http://127.0.0.1/", "http://[::1]/", "http://2130706433/", "http://0x7f.1/", "https://a.com:8080/", "https://user:pw@a.com/", "http://metadata.internal/", "javascript:alert(1)", "not a link"])
+    assert.throws(() => checkUrl(u), Error, u);
+  assert.equal(checkUrl("www.example.com/r#top").toString(), "https://www.example.com/r");
+});
+
+test("photo prep keeps text dark and shadows light", () => {
+  const w = 200;
+  const h = 100;
+  const g = new Uint8ClampedArray(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) g[y * w + x] = (x % 20 === 0 && y % 10 < 6 ? 40 : 230) * (x < 100 ? 0.4 : 1);
+  const out = flattenLight(g, w, h);
+  assert.ok(out[50 * w + 45] > 200, "paper in shadow turns light");
+  assert.ok(out[50 * w + 40] < 60, "ink in shadow stays dark");
+  assert.deepEqual(targetSize(3024, 4032), { w: 1500, h: 2000 });
+});

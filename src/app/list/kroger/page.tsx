@@ -1,0 +1,342 @@
+"use client";
+
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { format } from "date-fns";
+import { Check, ExternalLink, MapPin, Search } from "lucide-react";
+import { useKitchen } from "@/lib/KitchenProvider";
+import { api } from "@/lib/api";
+import { saveSettings } from "@/lib/db";
+import { type KrogerItem, krogerKey, markSentToKroger, saveKrogerItem } from "@/lib/extras";
+import type { ShoppingListItem } from "@/lib/types";
+import { FullScreen, Segmented, Spinner } from "@/components/ui";
+import DatabaseStep from "@/components/DatabaseStep";
+import Sheet from "@/components/Sheet";
+
+type Status = { configured: boolean; connected: boolean };
+type Pick = { upc: string; description: string; size: string | null; image_url: string | null; price: number | null };
+
+function KrogerSend() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const k = useKitchen();
+  const [status, setStatus] = useState<Status | null>(null);
+  const [state, setState] = useState<Record<string, { on: boolean; qty: number }>>({});
+  const [modality, setModality] = useState<"DELIVERY" | "PICKUP">("DELIVERY");
+  const [picking, setPicking] = useState<ShoppingListItem | null>(null);
+  const [store, setStore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(params.get("problem") === "signin" ? "Kroger didn’t finish signing you in. Try connecting again." : null);
+  const [sent, setSent] = useState<number | null>(null);
+
+  const check = useCallback(async () => {
+    const r = await api<Status>("/api/kroger/status");
+    setStatus(r.ok ? r.data : { configured: false, connected: false });
+  }, []);
+  useEffect(() => {
+    check();
+  }, [check]);
+
+  const items = useMemo(() => k.list.filter((l) => !l.checked), [k.list]);
+  const pickFor = useCallback((l: ShoppingListItem): KrogerItem | undefined => k.extras.krogerItems.find((x) => x.item_key === krogerKey(l.item_name)), [k.extras.krogerItems]);
+  // Things already sent start unticked, since Kroger's cart can't be read back.
+  const get = (l: ShoppingListItem) => state[l.id] ?? { on: !l.kroger_sent_at, qty: 1 };
+  const change = (l: ShoppingListItem, p: Partial<{ on: boolean; qty: number }>) => setState((s) => ({ ...s, [l.id]: { ...get(l), ...p } }));
+  const ready = items.filter((l) => get(l).on && pickFor(l));
+  const unpicked = items.filter((l) => get(l).on && !pickFor(l));
+
+  async function send() {
+    if (busy || ready.length === 0) return;
+    setBusy(true);
+    setErr(null);
+    const r = await api<{ ok: true }>("/api/kroger/cart", { body: { modality, items: ready.map((l) => ({ upc: pickFor(l)!.upc, quantity: get(l).qty })) } });
+    if (!r.ok) {
+      setErr(r.error);
+      if (r.code === "reconnect") await check();
+      setBusy(false);
+      return;
+    }
+    setSent(ready.length);
+    try {
+      await markSentToKroger(ready.map((l) => l.id));
+    } catch {
+      setErr("They’re in your Kroger cart, but Splooshly couldn’t note that. Don’t send them twice.");
+    }
+    setState({});
+    await k.reload();
+    setBusy(false);
+  }
+
+  const active = k.ready && k.extras.ready && status?.configured && status.connected && sent === null;
+  const header = (
+    <header className="flex items-center justify-between px-4 pb-2 pt-3.5">
+      <button type="button" onClick={() => router.replace("/list")} className="btn-ghost h-11 px-3.5 text-[15px]">
+        {sent === null ? "Cancel" : "Done"}
+      </button>
+      <h1 className="d m-0 text-[19px] font-extrabold">Send to Kroger</h1>
+      <span className="w-[76px]" />
+    </header>
+  );
+  const footer = active ? (
+    <button type="button" onClick={send} disabled={busy || ready.length === 0} className="btn-primary h-[54px] w-full rounded-[18px] text-base shadow-glow">
+      {busy ? "Sending…" : ready.length ? `Add ${ready.length} to my Kroger cart` : "Choose a Kroger item first"}
+    </button>
+  ) : undefined;
+
+  return (
+    <FullScreen header={header} footer={footer}>
+      <div className="flex flex-col gap-3.5 px-5 pb-8 pt-3">
+        {err && (
+          <p role="alert" className="m-0 rounded-2xl bg-warn-tint px-4 py-3 text-sm font-semibold leading-snug text-warn-ink">
+            {err}
+          </p>
+        )}
+        {!k.ready || !status ? (
+          <Spinner />
+        ) : !k.extras.ready ? (
+          <DatabaseStep what="Send to Kroger" />
+        ) : !status.configured ? (
+          <div className="card p-5">
+            <h2 className="d m-0 text-lg font-extrabold">Kroger isn’t set up yet</h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted">Splooshly needs a free Kroger developer app before it can fill your cart. The steps are in the project’s README under “Send to Kroger”.</p>
+          </div>
+        ) : sent !== null ? (
+          <div className="flex flex-col items-center gap-4 pt-12 text-center" role="status">
+            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-primary text-white">
+              <Check size={32} strokeWidth={3} aria-hidden />
+            </span>
+            <div className="d text-2xl font-extrabold">
+              {sent} item{sent === 1 ? "" : "s"} in your Kroger cart
+            </div>
+            <p className="m-0 max-w-[300px] text-[15px] leading-relaxed text-muted">Review the cart and check out with Kroger. Nothing is ordered until you do.</p>
+            <a href="https://www.kroger.com/cart" target="_blank" rel="noopener noreferrer" className="btn-primary h-[52px] px-6 text-base">
+              Open my Kroger cart
+              <ExternalLink size={18} aria-hidden />
+            </a>
+          </div>
+        ) : !status.connected ? (
+          <div className="flex flex-col gap-3 rounded-[26px] bg-primary-tint p-5">
+            <h2 className="d m-0 text-xl font-extrabold">Connect Kroger</h2>
+            <p className="m-0 text-[15px] leading-relaxed text-[#2E4A3B]">Sign in on Kroger’s own page once on this phone. Splooshly can then add to your cart. It can’t see your cart, place an order or see your card.</p>
+            <a href="/api/kroger/connect" className="btn-primary h-[52px] text-base">
+              Sign in to Kroger
+            </a>
+          </div>
+        ) : items.length === 0 ? (
+          <p className="pt-8 text-center text-[15px] text-muted">Your shopping list is empty.</p>
+        ) : (
+          <>
+            <Segmented
+              label="How you’ll get it"
+              value={modality}
+              onChange={setModality}
+              options={[
+                { value: "DELIVERY", label: "Delivery" },
+                { value: "PICKUP", label: "Pickup" },
+              ]}
+            />
+            <button type="button" onClick={() => setStore(true)} className="flex min-h-[44px] items-center gap-2 text-left text-sm font-semibold text-muted">
+              <MapPin size={17} className="flex-none text-primary" aria-hidden />
+              {k.settings.kroger_location_name ? (
+                <span>
+                  {k.settings.kroger_location_name} · <span className="font-bold text-primary">Change</span>
+                </span>
+              ) : (
+                <span className="font-bold text-primary">Choose your store to see its items and prices</span>
+              )}
+            </button>
+            {unpicked.length > 0 && <p className="m-0 text-sm leading-snug text-muted">Choose the Kroger item once for each thing. Splooshly remembers it after that.</p>}
+            {items.map((l) => {
+              const pick = pickFor(l);
+              const s = get(l);
+              return (
+                <div key={l.id} className={`card flex flex-col gap-2 p-3 ${s.on ? "" : "opacity-60"}`}>
+                  <div className="flex items-center gap-3">
+                    <input type="checkbox" aria-label={`Send ${l.item_name}`} checked={s.on} onChange={(e) => change(l, { on: e.target.checked })} className="m-0 h-6 w-6 flex-none accent-primary" />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="text-[15px] font-bold leading-tight">{l.item_name}</span>
+                      <span className="text-xs text-muted">
+                        {[l.quantity_text, l.kroger_sent_at ? `Sent ${format(new Date(l.kroger_sent_at), "MMM d")}` : null].filter(Boolean).join(" · ")}
+                      </span>
+                    </span>
+                    {pick && s.on && (
+                      <div className="flex h-10 flex-none items-center rounded-2xl bg-ink px-1 text-white" role="group" aria-label={`${l.item_name} quantity`}>
+                        <button type="button" aria-label="Fewer" onClick={() => change(l, { qty: Math.max(1, s.qty - 1) })} className="h-10 w-8 text-xl text-accent">
+                          −
+                        </button>
+                        <span className="d w-6 text-center font-extrabold">{s.qty}</span>
+                        <button type="button" aria-label="More" onClick={() => change(l, { qty: Math.min(50, s.qty + 1) })} className="h-10 w-8 text-xl text-accent">
+                          +
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <button type="button" onClick={() => setPicking(l)} className="flex min-h-[44px] items-center gap-2.5 rounded-xl bg-chip px-3 py-1.5 text-left">
+                    {pick ? (
+                      <>
+                        <span className="min-w-0 flex-1 text-[13px] leading-snug">
+                          {pick.description}
+                          {pick.size ? ` · ${pick.size}` : ""}
+                        </span>
+                        <span className="flex-none text-[13px] font-bold text-primary">Change</span>
+                      </>
+                    ) : (
+                      <span className="text-sm font-bold text-primary">Choose Kroger item</span>
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              className="h-11 text-sm font-bold text-muted"
+              onClick={async () => {
+                await api("/api/kroger/disconnect", { method: "POST" });
+                await check();
+              }}
+            >
+              Disconnect Kroger on this phone
+            </button>
+          </>
+        )}
+      </div>
+      {picking && <PickSheet item={picking} onClose={() => setPicking(null)} />}
+      {store && <StoreSheet onClose={() => setStore(false)} />}
+    </FullScreen>
+  );
+}
+
+function PickSheet({ item, onClose }: { item: ShoppingListItem; onClose: () => void }) {
+  const k = useKitchen();
+  const [q, setQ] = useState(item.item_name);
+  const [list, setList] = useState<Pick[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const loc = k.settings.kroger_location_id ?? "";
+  const search = useCallback(
+    async (term: string) => {
+      setList(null);
+      setErr(null);
+      const r = await api<{ products: Pick[] }>(`/api/kroger/products?${new URLSearchParams({ term, location: loc })}`);
+      if (r.ok) setList(r.data.products);
+      else {
+        setList([]);
+        setErr(r.error);
+      }
+    },
+    [loc]
+  );
+  useEffect(() => {
+    search(item.item_name);
+  }, [search, item.item_name]);
+  return (
+    <Sheet title={item.item_name} onClose={onClose}>
+      <form
+        className="mb-3 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          search(q);
+        }}
+      >
+        <input type="search" aria-label="Search Kroger" className="fld !h-12" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button type="submit" aria-label="Search" className="btn-primary h-12 w-12 flex-none">
+          <Search size={20} aria-hidden />
+        </button>
+      </form>
+      {list === null ? (
+        <p className="py-6 text-center text-sm text-muted">Searching Kroger…</p>
+      ) : list.length === 0 ? (
+        <p className="py-6 text-center text-sm text-muted">{err ?? "Nothing found. Try fewer words."}</p>
+      ) : (
+        <div className="card overflow-hidden py-1">
+          {list.map((p) => (
+            <button
+              key={p.upc}
+              type="button"
+              className="flex min-h-[64px] w-full items-center gap-3 border-t border-divider px-3 py-2 text-left first:border-t-0"
+              onClick={async () => {
+                try {
+                  await saveKrogerItem(k.settings.household_id, item.item_name, { upc: p.upc, description: p.description, size: p.size, image_url: p.image_url });
+                  await k.reload();
+                  onClose();
+                } catch {
+                  setErr("That didn’t save. Try again.");
+                }
+              }}
+            >
+              {p.image_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={p.image_url} alt="" className="h-12 w-12 flex-none object-contain" />
+              ) : (
+                <span className="h-12 w-12 flex-none rounded-xl bg-soft" aria-hidden />
+              )}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-[15px] font-semibold leading-snug">{p.description}</span>
+                <span className="text-xs text-muted">{p.size}</span>
+              </span>
+              {p.price !== null && <span className="flex-none text-[15px] font-bold">${p.price.toFixed(2)}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+function StoreSheet({ onClose }: { onClose: () => void }) {
+  const k = useKitchen();
+  const [zip, setZip] = useState("");
+  const [list, setList] = useState<{ id: string; name: string; address: string }[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <Sheet title="Your Kroger store" onClose={onClose}>
+      <form
+        className="mb-3 flex gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setErr(null);
+          const r = await api<{ locations: { id: string; name: string; address: string }[] }>(`/api/kroger/locations?zip=${encodeURIComponent(zip)}`);
+          if (r.ok) setList(r.data.locations);
+          else setErr(r.error);
+        }}
+      >
+        <input inputMode="numeric" aria-label="ZIP code" placeholder="ZIP code" maxLength={5} className="fld !h-12" value={zip} onChange={(e) => setZip(e.target.value.replace(/\D/g, ""))} />
+        <button type="submit" className="btn-primary h-12 flex-none px-5">
+          Find
+        </button>
+      </form>
+      {err && <p className="text-sm font-semibold text-danger-ink">{err}</p>}
+      {list?.length === 0 && <p className="py-4 text-center text-sm text-muted">No stores near that ZIP code.</p>}
+      {list && list.length > 0 && (
+        <div className="card overflow-hidden py-1">
+          {list.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className="flex min-h-[58px] w-full flex-col justify-center border-t border-divider px-4 py-2 text-left first:border-t-0"
+              onClick={async () => {
+                try {
+                  await saveSettings({ ...k.settings, kroger_location_id: s.id, kroger_location_name: s.address || s.name });
+                  await k.reload();
+                  onClose();
+                } catch {
+                  setErr("That didn’t save. Try again.");
+                }
+              }}
+            >
+              <span className="text-[15px] font-bold">{s.name}</span>
+              <span className="text-[13px] text-muted">{s.address}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+export default function KrogerPage() {
+  return (
+    <Suspense>
+      <KrogerSend />
+    </Suspense>
+  );
+}

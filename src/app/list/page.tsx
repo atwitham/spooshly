@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { addDays, format } from "date-fns";
-import { CalendarDays, Plus, X } from "lucide-react";
+import { CalendarDays, Plus, ReceiptText, ShoppingCart, X } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { addPackages, addToList, ensureProduct, removeFromList, saveSettings, setChecked } from "@/lib/db";
@@ -13,6 +13,7 @@ import { type Category, type Product, type ShoppingListItem, type Unit, UNITS, c
 import { fmtNum, fromBase, toBase, unitKind } from "@/lib/units";
 import { parseDay, todayISO } from "@/lib/dates";
 import { Spinner } from "@/components/ui";
+import { api } from "@/lib/api";
 import ProductCombobox from "@/components/ProductCombobox";
 
 function nextTrip(lastTrip: string | null, every: number) {
@@ -46,6 +47,12 @@ export default function ShoppingListPage() {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState<Record<string, { size: string; unit: Unit; count: number }> | null>(null);
+
+  // Only offered once the Kroger developer keys are in place.
+  const [kroger, setKroger] = useState(false);
+  useEffect(() => {
+    api<{ configured: boolean }>("/api/kroger/status").then((r) => setKroger(r.ok && r.data.configured));
+  }, []);
 
   const trip = nextTrip(k.settings.last_trip_at, k.settings.shop_every_days);
   const onList = new Set(k.list.filter((l) => !l.checked && l.product_id).map((l) => l.product_id));
@@ -132,6 +139,19 @@ export default function ShoppingListPage() {
         </Link>
       </header>
 
+      <div className="flex gap-2.5 px-5 pt-3">
+        <Link href="/receipt" className="btn-ghost h-12 flex-1 gap-2 rounded-2xl text-[15px] font-bold">
+          <ReceiptText size={19} className="text-primary" aria-hidden />
+          Import receipt
+        </Link>
+        {kroger && k.extras.ready && k.list.some((l) => !l.checked) && (
+          <Link href="/list/kroger" className="btn-ghost h-12 flex-1 gap-2 rounded-2xl text-[15px] font-bold">
+            <ShoppingCart size={19} className="text-primary" aria-hidden />
+            Send to Kroger
+          </Link>
+        )}
+      </div>
+
       <main className="flex flex-col gap-5 px-5 pt-3.5">
         <form
           className="flex items-start gap-2"
@@ -204,7 +224,7 @@ export default function ShoppingListPage() {
                             <span className="text-[13px] text-muted">
                               {meta.label}
                               {it.quantity_text ? ` · ${it.quantity_text}` : ""}
-                              {it.source === "suggested" ? " · suggested" : ""}
+                              {it.source === "suggested" ? " · suggested" : it.source === "recipe" ? " · for a recipe" : ""}
                             </span>
                           </span>
                         </label>

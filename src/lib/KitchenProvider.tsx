@@ -4,7 +4,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Check } from "lucide-react";
 import { useAuth } from "./AuthProvider";
 import { type KitchenData, linkUnlinkedRows, loadKitchen, schemaMissing } from "./db";
+import { emptyExtras } from "./extras";
 import type { Ctx } from "./insights";
+import { DEFAULT_STAPLES, type KitchenView } from "./recipes";
 import { type HouseholdSettings, type Product, DEFAULT_SETTINGS } from "./types";
 
 interface Toast {
@@ -19,6 +21,8 @@ interface KitchenValue extends KitchenData {
   needsMigration: boolean;
   reload: () => Promise<void>;
   ctx: Ctx;
+  /** What recipes are checked against. */
+  view: KitchenView;
   productById: (id: string | null | undefined) => Product | undefined;
   toast: (message: string, undo?: () => Promise<void>) => void;
   dismissed: Record<string, string>;
@@ -31,6 +35,7 @@ const empty: KitchenData = {
   events: [],
   list: [],
   settings: { household_id: "", ...DEFAULT_SETTINGS } as HouseholdSettings,
+  extras: emptyExtras,
 };
 
 const KitchenContext = createContext<KitchenValue | null>(null);
@@ -110,6 +115,13 @@ export function KitchenProvider({ children }: { children: React.ReactNode }) {
       needsMigration,
       reload,
       ctx: { products: data.products, packages: data.packages, events: data.events, settings: data.settings },
+      view: {
+        products: data.products,
+        packages: data.packages,
+        list: data.list,
+        matches: data.extras.matches,
+        staples: data.settings.staples ?? DEFAULT_STAPLES,
+      },
       productById: (id) => (id ? byId.get(id) : undefined),
       toast,
       dismissed,
