@@ -7,12 +7,14 @@ import { useKitchen } from "@/lib/KitchenProvider";
 import { api } from "@/lib/api";
 import { type KrogerPick, krogerKey, useKrogerPicks } from "@/lib/krogerPicks";
 import type { ShoppingListItem } from "@/lib/types";
+import { unitPrice } from "@/lib/unitPrice";
 import { FullScreen, Segmented, Spinner } from "@/components/ui";
 import DatabaseStep from "@/components/DatabaseStep";
 import Sheet from "@/components/Sheet";
 
 type Status = { configured: boolean; connected: boolean };
-type Pick = { upc: string; description: string; size: string | null; image_url: string | null; price: number | null };
+type Pick = { upc: string; description: string; size: string | null; image_url: string | null; price: number | null; was: number | null };
+const money = (n: number) => `$${n.toFixed(2)}`;
 
 function KrogerSend() {
   const router = useRouter();
@@ -24,6 +26,9 @@ function KrogerSend() {
   const [modality, setModality] = useState<"DELIVERY" | "PICKUP">("DELIVERY");
   const [picking, setPicking] = useState<ShoppingListItem | null>(null);
   const [store, setStore] = useState(false);
+  // Prices need a store, so the first pick asks for one, then goes on to this item.
+  const [next, setNext] = useState<ShoppingListItem | null>(null);
+  const [noStore, setNoStore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(params.get("problem") === "signin" ? "Kroger didn’t finish signing you in. Try connecting again." : null);
   const [sent, setSent] = useState<number | null>(null);
@@ -44,6 +49,12 @@ function KrogerSend() {
   const ready = items.filter((l) => get(l).on && pickFor(l));
   const unpicked = items.filter((l) => get(l).on && !pickFor(l));
 
+  function askStore(then: ShoppingListItem | null) {
+    setPicking(null);
+    setNext(then);
+    setStore(true);
+  }
+
   async function send() {
     if (busy || ready.length === 0) return;
     setBusy(true);
@@ -60,6 +71,12 @@ function KrogerSend() {
     setState({});
     setBusy(false);
   }
+
+  const closePicker = useCallback(() => setPicking(null), []);
+  const closeStore = useCallback(() => {
+    setStore(false);
+    setNext(null);
+  }, []);
 
   const active = k.ready && k.extras.ready && status?.configured && status.connected && sent === null;
   const header = (
@@ -165,13 +182,14 @@ function KrogerSend() {
                       </div>
                     )}
                   </div>
-                  <button type="button" onClick={() => setPicking(l)} className="flex min-h-[44px] items-center gap-2.5 rounded-xl bg-chip px-3 py-1.5 text-left">
+                  <button type="button" onClick={() => (kept.store || noStore ? setPicking(l) : askStore(l))} className="flex min-h-[44px] items-center gap-2.5 rounded-xl bg-chip px-3 py-1.5 text-left">
                     {pick ? (
                       <>
                         <span className="min-w-0 flex-1 text-[13px] leading-snug">
                           {pick.description}
                           {pick.size ? ` · ${pick.size}` : ""}
                         </span>
+                        {pick.price ? <span className="flex-none text-[15px] font-bold">{money(pick.price)}</span> : null}
                         <span className="flex-none text-[13px] font-bold text-primary">Change</span>
                       </>
                     ) : (
@@ -195,15 +213,35 @@ function KrogerSend() {
           </>
         )}
       </div>
-      {picking && <PickSheet item={picking} store={kept.store?.id ?? ""} onPick={(p) => kept.pick(picking.item_name, p)} onClose={() => setPicking(null)} />}
-      {store && <StoreSheet onChoose={kept.chooseStore} onClose={() => setStore(false)} />}
+      {picking && <PickSheet item={picking} store={kept.store?.id ?? ""} onPick={(p) => kept.pick(picking.item_name, p)} onStore={() => askStore(picking)} onClose={closePicker} />}
+      {store && (
+        <StoreSheet
+          onChoose={(s) => {
+            kept.chooseStore(s);
+            if (next) setPicking(next);
+          }}
+          onSkip={
+            next && !noStore
+              ? () => {
+                  setNoStore(true);
+                  setPicking(next);
+                  closeStore();
+                }
+              : undefined
+          }
+          onClose={closeStore}
+        />
+      )}
     </FullScreen>
   );
 }
 
-function PickSheet({ item, store, onPick, onClose }: { item: ShoppingListItem; store: string; onPick: (p: KrogerPick) => void; onClose: () => void }) {
+function PickSheet({ item, store, onPick, onStore, onClose }: { item: ShoppingListItem; store: string; onPick: (p: KrogerPick) => void; onStore: () => void; onClose: () => void }) {
   const [q, setQ] = useState(item.item_name);
   const [list, setList] = useState<Pick[] | null>(null);
+  const [order, setOrder] = useState<"match" | "price">("match");
+  const priced = list?.some((p) => p.price !== null);
+  const shown = order === "price" && priced ? [...list!].sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity)) : list;
   const [err, setErr] = useState<string | null>(null);
   const search = useCallback(
     async (term: string) => {
@@ -235,19 +273,39 @@ function PickSheet({ item, store, onPick, onClose }: { item: ShoppingListItem; s
           <Search size={20} aria-hidden />
         </button>
       </form>
-      {list === null ? (
+      {!store && (
+        <button type="button" onClick={onStore} className="mb-3 flex min-h-[44px] w-full items-center gap-2 rounded-2xl bg-primary-tint px-4 py-2 text-left text-sm font-bold text-primary">
+          <MapPin size={17} className="flex-none" aria-hidden />
+          Choose your store to see prices
+        </button>
+      )}
+      {priced && (
+        <div className="mb-3">
+          <Segmented
+            label="Order"
+            value={order}
+            onChange={setOrder}
+            options={[
+              { value: "match", label: "Best match" },
+              { value: "price", label: "Lowest price" },
+            ]}
+          />
+        </div>
+      )}
+      {store && list && list.length > 0 && !priced && <p className="m-0 mb-3 text-sm text-muted">Kroger sent no prices for these at your store.</p>}
+      {shown === null ? (
         <p className="py-6 text-center text-sm text-muted">Searching Kroger…</p>
-      ) : list.length === 0 ? (
+      ) : shown.length === 0 ? (
         <p className="py-6 text-center text-sm text-muted">{err ?? "Nothing found. Try fewer words."}</p>
       ) : (
         <div className="card overflow-hidden py-1">
-          {list.map((p) => (
+          {shown.map((p) => (
             <button
               key={p.upc}
               type="button"
               className="flex min-h-[64px] w-full items-center gap-3 border-t border-divider px-3 py-2 text-left first:border-t-0"
               onClick={() => {
-                onPick({ upc: p.upc, description: p.description, size: p.size });
+                onPick({ upc: p.upc, description: p.description, size: p.size, price: p.price });
                 onClose();
               }}
             >
@@ -259,9 +317,20 @@ function PickSheet({ item, store, onPick, onClose }: { item: ShoppingListItem; s
               )}
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="text-[15px] font-semibold leading-snug">{p.description}</span>
-                <span className="text-xs text-muted">{p.size}</span>
+                <span className="text-[13px] text-muted">{p.size}</span>
               </span>
-              {p.price !== null && <span className="flex-none text-[15px] font-bold">${p.price.toFixed(2)}</span>}
+              {p.price !== null ? (
+                <span className="flex flex-none flex-col items-end text-right">
+                  <span className={`text-base font-extrabold ${p.was ? "text-danger-ink" : ""}`}>
+                    {p.was && <span className="sr-only">Sale price </span>}
+                    {money(p.price)}
+                  </span>
+                  {p.was && <span className="text-xs text-muted">Sale, was {money(p.was)}</span>}
+                  {unitPrice(p.price, p.size) && <span className="text-xs text-muted">{unitPrice(p.price, p.size)}</span>}
+                </span>
+              ) : (
+                priced && <span className="flex-none text-[13px] text-muted">No price</span>
+              )}
             </button>
           ))}
         </div>
@@ -270,12 +339,13 @@ function PickSheet({ item, store, onPick, onClose }: { item: ShoppingListItem; s
   );
 }
 
-function StoreSheet({ onChoose, onClose }: { onChoose: (s: { id: string; name: string }) => void; onClose: () => void }) {
+function StoreSheet({ onChoose, onSkip, onClose }: { onChoose: (s: { id: string; name: string }) => void; onSkip?: () => void; onClose: () => void }) {
   const [zip, setZip] = useState("");
   const [list, setList] = useState<{ id: string; name: string; address: string }[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   return (
     <Sheet title="Your Kroger store" onClose={onClose}>
+      <p className="m-0 mb-3 text-sm leading-snug text-muted">Prices are different at each store, so choose yours first. Splooshly forgets it when you close the app, because Kroger asks apps not to keep it.</p>
       <form
         className="mb-3 flex gap-2"
         onSubmit={async (e) => {
@@ -286,7 +356,7 @@ function StoreSheet({ onChoose, onClose }: { onChoose: (s: { id: string; name: s
           else setErr(r.error);
         }}
       >
-        <input inputMode="numeric" aria-label="ZIP code" placeholder="ZIP code" maxLength={5} className="fld !h-12" value={zip} onChange={(e) => setZip(e.target.value.replace(/\D/g, ""))} />
+        <input inputMode="numeric" autoComplete="postal-code" aria-label="ZIP code" placeholder="ZIP code" maxLength={5} className="fld !h-12" value={zip} onChange={(e) => setZip(e.target.value.replace(/\D/g, ""))} />
         <button type="submit" className="btn-primary h-12 flex-none px-5">
           Find
         </button>
@@ -310,6 +380,11 @@ function StoreSheet({ onChoose, onClose }: { onChoose: (s: { id: string; name: s
             </button>
           ))}
         </div>
+      )}
+      {onSkip && (
+        <button type="button" onClick={onSkip} className="mt-2 h-11 w-full text-sm font-bold text-muted">
+          Go on without prices
+        </button>
       )}
     </Sheet>
   );

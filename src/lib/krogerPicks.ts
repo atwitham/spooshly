@@ -11,6 +11,8 @@ export interface KrogerPick {
   upc: string;
   description: string;
   size: string | null;
+  /** At the chosen store, when it was picked. */
+  price?: number | null;
 }
 interface Kept {
   picks: Record<string, KrogerPick>;
@@ -49,7 +51,9 @@ export function useKrogerPicks() {
     ...kept,
     pick: (itemName: string, p: KrogerPick) => save((k) => ({ ...k, picks: { ...k.picks, [krogerKey(itemName)]: p } })),
     markSent: (ids: string[]) => save((k) => ({ ...k, sent: Array.from(new Set([...k.sent, ...ids])) })),
-    chooseStore: (store: Kept["store"]) => save((k) => ({ ...k, store })),
+    // Prices belong to the store they came from, so another store clears them.
+    chooseStore: (store: Kept["store"]) =>
+      save((k) => ({ ...k, store, picks: store?.id === k.store?.id ? k.picks : Object.fromEntries(Object.entries(k.picks).map(([n, p]) => [n, { ...p, price: null }])) })),
     forget: () => save(() => NONE),
   };
 }

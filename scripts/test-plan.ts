@@ -9,6 +9,7 @@ import { NO_FILTER, allTags, applyFilter, commonIngredients, sortRecipes } from 
 import { recipeFromHtml } from "../src/lib/recipeImport";
 import { type KitchenView, type PlannedMeal, type Recipe, checkRecipe } from "../src/lib/recipes";
 import type { Package, Product } from "../src/lib/types";
+import { unitPrice } from "../src/lib/unitPrice";
 
 const each = (rows: [string, string][], f: (s: string) => string) => rows.forEach(([a, b]) => assert.equal(f(a), b, a));
 
@@ -206,4 +207,16 @@ test("timers in steps", () => {
   assert.deepEqual(t("Chill for half an hour or 1½ hours."), [[1800, "30 min"], [5400, "1.5 hr"]]);
   assert.deepEqual(t("Sear 30 seconds per side at 450°F."), [[30, "30 sec"]]);
   assert.deepEqual(t("Add 2 cups water and stir."), []);
+});
+
+test("unit prices only for plain sizes", () => {
+  assert.equal(unitPrice(3.49, "1 gal"), "2.7¢ per fl oz");
+  assert.equal(unitPrice(1.99, "1/2 gal"), "3.1¢ per fl oz");
+  assert.equal(unitPrice(5, "2 lb"), "15.6¢ per oz");
+  assert.equal(unitPrice(4, "16 oz"), "25¢ per oz");
+  assert.equal(unitPrice(3, "12 ct"), "25¢ each");
+  assert.equal(unitPrice(6, "33.8 fl oz"), "17.8¢ per fl oz");
+  assert.equal(unitPrice(24, "2 oz"), "$12.00 per oz");
+  for (const s of ["12 ct / 12 fl oz", "1 each", "1 ct", "family size", "", null]) assert.equal(unitPrice(4, s), null);
+  assert.equal(unitPrice(null, "16 oz"), null);
 });

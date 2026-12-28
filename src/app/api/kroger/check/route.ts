@@ -4,24 +4,28 @@ import { findProducts, findStores, krogerConfigured } from "@/lib/server/kroger"
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Result = { stores: boolean; products: boolean; prices: boolean; pictures: boolean };
+type Result = { stores: boolean; products: boolean; prices: boolean; pictures: boolean; pricesWithoutStore?: boolean; storesWithPrices?: string };
 let last: { at: number; result: Promise<Result> } | null = null;
 
 async function run(): Promise<Result> {
   // Kroger's own head office ZIP and a plain word: nothing from anyone's kitchen.
   const stores = await findStores("45202");
-  const products = await findProducts("milk", stores?.[0]?.id ?? "");
+  const priced = (list: Awaited<ReturnType<typeof findProducts>>) => !!list?.some((p) => p.price !== null);
+  const [noStore, ...lists] = await Promise.all([findProducts("milk"), ...(stores ?? []).map((s) => findProducts("milk", s.id))]);
+  const products = lists[0] ?? noStore;
   return {
     stores: !!stores?.length,
     products: !!products?.length,
-    prices: !!products?.some((p) => p.price !== null),
+    prices: priced(products),
     pictures: !!products?.some((p) => p.image_url),
+    pricesWithoutStore: priced(noStore),
+    storesWithPrices: `${lists.filter(priced).length} of ${lists.length}`,
   };
 }
 
 /**
  * Says whether Kroger still accepts the app's keys, with a fixed search.
- * Open to anyone, so it answers only yes or no and asks Kroger at most once
+ * Open to anyone, so it answers only yes, no or a count, and asks Kroger at most once
  * every 10 minutes per server.
  */
 export async function GET() {
