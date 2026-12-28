@@ -292,7 +292,14 @@ function PickSheet({ item, store, onPick, onStore, onClose }: { item: ShoppingLi
           />
         </div>
       )}
-      {store && list && list.length > 0 && !priced && <p className="m-0 mb-3 text-sm text-muted">Kroger sent no prices for these at your store.</p>}
+      {store && list && list.length > 0 && !priced && (
+        <p className="m-0 mb-3 text-sm text-muted">
+          Kroger sent no prices for these at your store.{" "}
+          <button type="button" onClick={onStore} className="font-bold text-primary">
+            Try another store
+          </button>
+        </p>
+      )}
       {shown === null ? (
         <p className="py-6 text-center text-sm text-muted">Searching Kroger…</p>
       ) : shown.length === 0 ? (

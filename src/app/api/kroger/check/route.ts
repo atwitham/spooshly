@@ -4,7 +4,7 @@ import { findProducts, findStores, krogerConfigured } from "@/lib/server/kroger"
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Result = { stores: boolean; products: boolean; prices: boolean; pictures: boolean; pricesWithoutStore?: boolean; storesWithPrices?: string; withoutPrices?: string[] };
+type Result = { stores: boolean; products: boolean; prices: boolean; pictures: boolean; pricesWithoutStore?: boolean; storesWithPrices?: string };
 let last: { at: number; result: Promise<Result> } | null = null;
 
 async function run(): Promise<Result> {
@@ -20,13 +20,12 @@ async function run(): Promise<Result> {
     pictures: !!products?.some((p) => p.image_url),
     pricesWithoutStore: priced(noStore),
     storesWithPrices: `${lists.filter(priced).length} of ${lists.length}`,
-    withoutPrices: (stores ?? []).filter((_, i) => !priced(lists[i])).map((s) => `${s.name} (${s.chain}, ${s.departments} departments)`),
   };
 }
 
 /**
  * Says whether Kroger still accepts the app's keys, with a fixed search.
- * Open to anyone, so it answers only yes, no, a count and names of public places, and asks Kroger at most once
+ * Open to anyone, so it answers only yes, no or a count, and asks Kroger at most once
  * every 10 minutes per server.
  */
 export async function GET() {
