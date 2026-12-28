@@ -2,12 +2,10 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { format } from "date-fns";
 import { Check, ExternalLink, MapPin, Search } from "lucide-react";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { api } from "@/lib/api";
-import { saveSettings } from "@/lib/db";
-import { type KrogerItem, krogerKey, markSentToKroger, saveKrogerItem } from "@/lib/extras";
+import { type KrogerPick, krogerKey, useKrogerPicks } from "@/lib/krogerPicks";
 import type { ShoppingListItem } from "@/lib/types";
 import { FullScreen, Segmented, Spinner } from "@/components/ui";
 import DatabaseStep from "@/components/DatabaseStep";
@@ -20,6 +18,7 @@ function KrogerSend() {
   const router = useRouter();
   const params = useSearchParams();
   const k = useKitchen();
+  const kept = useKrogerPicks();
   const [status, setStatus] = useState<Status | null>(null);
   const [state, setState] = useState<Record<string, { on: boolean; qty: number }>>({});
   const [modality, setModality] = useState<"DELIVERY" | "PICKUP">("DELIVERY");
@@ -38,9 +37,9 @@ function KrogerSend() {
   }, [check]);
 
   const items = useMemo(() => k.list.filter((l) => !l.checked), [k.list]);
-  const pickFor = useCallback((l: ShoppingListItem): KrogerItem | undefined => k.extras.krogerItems.find((x) => x.item_key === krogerKey(l.item_name)), [k.extras.krogerItems]);
+  const pickFor = (l: ShoppingListItem): KrogerPick | undefined => kept.picks[krogerKey(l.item_name)];
   // Things already sent start unticked, since Kroger's cart can't be read back.
-  const get = (l: ShoppingListItem) => state[l.id] ?? { on: !l.kroger_sent_at, qty: 1 };
+  const get = (l: ShoppingListItem) => state[l.id] ?? { on: !kept.sent.includes(l.id), qty: 1 };
   const change = (l: ShoppingListItem, p: Partial<{ on: boolean; qty: number }>) => setState((s) => ({ ...s, [l.id]: { ...get(l), ...p } }));
   const ready = items.filter((l) => get(l).on && pickFor(l));
   const unpicked = items.filter((l) => get(l).on && !pickFor(l));
@@ -57,13 +56,8 @@ function KrogerSend() {
       return;
     }
     setSent(ready.length);
-    try {
-      await markSentToKroger(ready.map((l) => l.id));
-    } catch {
-      setErr("They’re in your Kroger cart, but Splooshly couldn’t note that. Don’t send them twice.");
-    }
+    kept.markSent(ready.map((l) => l.id));
     setState({});
-    await k.reload();
     setBusy(false);
   }
 
@@ -137,15 +131,15 @@ function KrogerSend() {
             />
             <button type="button" onClick={() => setStore(true)} className="flex min-h-[44px] items-center gap-2 text-left text-sm font-semibold text-muted">
               <MapPin size={17} className="flex-none text-primary" aria-hidden />
-              {k.settings.kroger_location_name ? (
+              {kept.store ? (
                 <span>
-                  {k.settings.kroger_location_name} · <span className="font-bold text-primary">Change</span>
+                  {kept.store.name} · <span className="font-bold text-primary">Change</span>
                 </span>
               ) : (
                 <span className="font-bold text-primary">Choose your store to see its items and prices</span>
               )}
             </button>
-            {unpicked.length > 0 && <p className="m-0 text-sm leading-snug text-muted">Choose the Kroger item once for each thing. Splooshly remembers it after that.</p>}
+            {unpicked.length > 0 && <p className="m-0 text-sm leading-snug text-muted">Choose the Kroger item for each thing. Splooshly forgets your picks when you close it, because Kroger asks apps not to keep them.</p>}
             {items.map((l) => {
               const pick = pickFor(l);
               const s = get(l);
@@ -156,7 +150,7 @@ function KrogerSend() {
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="text-[15px] font-bold leading-tight">{l.item_name}</span>
                       <span className="text-xs text-muted">
-                        {[l.quantity_text, l.kroger_sent_at ? `Sent ${format(new Date(l.kroger_sent_at), "MMM d")}` : null].filter(Boolean).join(" · ")}
+                        {[l.quantity_text, kept.sent.includes(l.id) ? "Already in your cart" : null].filter(Boolean).join(" · ")}
                       </span>
                     </span>
                     {pick && s.on && (
@@ -192,6 +186,7 @@ function KrogerSend() {
               className="h-11 text-sm font-bold text-muted"
               onClick={async () => {
                 await api("/api/kroger/disconnect", { method: "POST" });
+                kept.forget();
                 await check();
               }}
             >
@@ -200,30 +195,28 @@ function KrogerSend() {
           </>
         )}
       </div>
-      {picking && <PickSheet item={picking} onClose={() => setPicking(null)} />}
-      {store && <StoreSheet onClose={() => setStore(false)} />}
+      {picking && <PickSheet item={picking} store={kept.store?.id ?? ""} onPick={(p) => kept.pick(picking.item_name, p)} onClose={() => setPicking(null)} />}
+      {store && <StoreSheet onChoose={kept.chooseStore} onClose={() => setStore(false)} />}
     </FullScreen>
   );
 }
 
-function PickSheet({ item, onClose }: { item: ShoppingListItem; onClose: () => void }) {
-  const k = useKitchen();
+function PickSheet({ item, store, onPick, onClose }: { item: ShoppingListItem; store: string; onPick: (p: KrogerPick) => void; onClose: () => void }) {
   const [q, setQ] = useState(item.item_name);
   const [list, setList] = useState<Pick[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const loc = k.settings.kroger_location_id ?? "";
   const search = useCallback(
     async (term: string) => {
       setList(null);
       setErr(null);
-      const r = await api<{ products: Pick[] }>(`/api/kroger/products?${new URLSearchParams({ term, location: loc })}`);
+      const r = await api<{ products: Pick[] }>(`/api/kroger/products?${new URLSearchParams({ term, location: store })}`);
       if (r.ok) setList(r.data.products);
       else {
         setList([]);
         setErr(r.error);
       }
     },
-    [loc]
+    [store]
   );
   useEffect(() => {
     search(item.item_name);
@@ -253,14 +246,9 @@ function PickSheet({ item, onClose }: { item: ShoppingListItem; onClose: () => v
               key={p.upc}
               type="button"
               className="flex min-h-[64px] w-full items-center gap-3 border-t border-divider px-3 py-2 text-left first:border-t-0"
-              onClick={async () => {
-                try {
-                  await saveKrogerItem(k.settings.household_id, item.item_name, { upc: p.upc, description: p.description, size: p.size, image_url: p.image_url });
-                  await k.reload();
-                  onClose();
-                } catch {
-                  setErr("That didn’t save. Try again.");
-                }
+              onClick={() => {
+                onPick({ upc: p.upc, description: p.description, size: p.size });
+                onClose();
               }}
             >
               {p.image_url ? (
@@ -282,8 +270,7 @@ function PickSheet({ item, onClose }: { item: ShoppingListItem; onClose: () => v
   );
 }
 
-function StoreSheet({ onClose }: { onClose: () => void }) {
-  const k = useKitchen();
+function StoreSheet({ onChoose, onClose }: { onChoose: (s: { id: string; name: string }) => void; onClose: () => void }) {
   const [zip, setZip] = useState("");
   const [list, setList] = useState<{ id: string; name: string; address: string }[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -313,14 +300,9 @@ function StoreSheet({ onClose }: { onClose: () => void }) {
               key={s.id}
               type="button"
               className="flex min-h-[58px] w-full flex-col justify-center border-t border-divider px-4 py-2 text-left first:border-t-0"
-              onClick={async () => {
-                try {
-                  await saveSettings({ ...k.settings, kroger_location_id: s.id, kroger_location_name: s.address || s.name });
-                  await k.reload();
-                  onClose();
-                } catch {
-                  setErr("That didn’t save. Try again.");
-                }
+              onClick={() => {
+                onChoose({ id: s.id, name: s.address || s.name });
+                onClose();
               }}
             >
               <span className="text-[15px] font-bold">{s.name}</span>
