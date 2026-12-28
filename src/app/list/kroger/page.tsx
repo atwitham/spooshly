@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ExternalLink, MapPin, Search } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, ExternalLink, MapPin, Search } from "lucide-react";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { api } from "@/lib/api";
 import { type KrogerPick, krogerKey, useKrogerPicks } from "@/lib/krogerPicks";
@@ -48,7 +48,38 @@ function KrogerSend() {
   const get = (l: ShoppingListItem) => state[l.id] ?? { on: !kept.sent.includes(l.id), qty: 1 };
   const change = (l: ShoppingListItem, p: Partial<{ on: boolean; qty: number }>) => setState((s) => ({ ...s, [l.id]: { ...get(l), ...p } }));
   const ready = items.filter((l) => get(l).on && pickFor(l));
-  const unpicked = items.filter((l) => get(l).on && !pickFor(l));
+  // Two rows with the same name share one product, so it's asked for once.
+  const unpicked = items.filter((l) => get(l).on && !pickFor(l)).filter((l, i, all) => all.findIndex((o) => krogerKey(o.item_name) === krogerKey(l.item_name)) === i);
+
+  // Select all leaves out what's already in the cart, so nothing goes in twice by accident.
+  const isSent = (l: ShoppingListItem) => kept.sent.includes(l.id);
+  const selected = items.filter((l) => get(l).on);
+  const fresh = items.filter((l) => !isSent(l));
+  const selectable = fresh.length ? fresh : items;
+  const allOn = selectable.every((l) => get(l).on);
+  const leftOff = fresh.length ? items.filter((l) => isSent(l) && !get(l).on).length : 0;
+  const selectAll = () => setState(Object.fromEntries(items.map((l) => [l.id, { ...get(l), on: !allOn && (selectable.includes(l) || get(l).on) }])));
+
+  // Going through every item that needs a product. The items are fixed when it starts, so Back works.
+  const finder = useFinder(kept.store?.id ?? "");
+  const [order, setOrder] = useState<Order>("match");
+  const [walk, setWalk] = useState<{ ids: string[]; at: number } | null>(null);
+  const steps = walk ? walk.ids.flatMap((id) => items.find((l) => l.id === id) ?? []) : [];
+  const step = walk ? steps[walk.at] : undefined;
+  const move = (by: 1 | -1) => setWalk(walk && walk.at + by < steps.length ? { ...walk, at: Math.max(0, walk.at + by) } : null);
+  function startWalk() {
+    setWalk({ ids: unpicked.map((l) => l.id), at: 0 });
+    if (!kept.store && !noStore) setStore(true);
+  }
+  const closeWalk = useCallback(() => setWalk(null), []);
+  // The next two items load ahead, so a tap brings the next one in at once.
+  const ahead = walk && !store ? steps.slice(walk.at + 1, walk.at + 3).map((l) => l.item_name).join("\n") : "";
+  useEffect(() => {
+    for (const name of ahead ? ahead.split("\n") : [])
+      finder.find(name).then((f) => {
+        for (const p of f.list.slice(0, 6)) if (p.image_url) new Image().src = p.image_url;
+      });
+  }, [ahead, finder]);
 
   function askStore(then: ShoppingListItem | null) {
     setPicking(null);
@@ -78,6 +109,12 @@ function KrogerSend() {
     setStore(false);
     setNext(null);
   }, []);
+  // Closed without choosing: with prices still undecided, going through the items stops too.
+  const undecided = !kept.store && !noStore;
+  const cancelStore = useCallback(() => {
+    closeStore();
+    if (undecided) setWalk(null);
+  }, [closeStore, undecided]);
 
   const active = k.ready && k.extras.ready && status?.configured && status.connected && sent === null;
 
@@ -107,9 +144,15 @@ function KrogerSend() {
     </header>
   );
   const footer = active ? (
-    <button type="button" onClick={send} disabled={busy || ready.length === 0} className="btn-primary h-[54px] w-full rounded-[18px] text-base shadow-glow">
-      {busy ? "Sending…" : ready.length ? `Add ${ready.length} to my Kroger cart` : "Choose a Kroger item first"}
-    </button>
+    ready.length === 0 && unpicked.length > 0 ? (
+      <button type="button" onClick={startWalk} className="btn-primary h-[54px] w-full rounded-[18px] text-base shadow-glow">
+        Choose {unpicked.length} product{unpicked.length === 1 ? "" : "s"}
+      </button>
+    ) : (
+      <button type="button" onClick={send} disabled={busy || ready.length === 0} className="btn-primary h-[54px] w-full rounded-[18px] text-base shadow-glow">
+        {busy ? "Sending…" : ready.length ? `Add ${ready.length} to my Kroger cart` : "Select an item first"}
+      </button>
+    )
   ) : undefined;
 
   return (
@@ -174,7 +217,38 @@ function KrogerSend() {
                 <span className="font-bold text-primary">{finding ? "Finding your nearest store…" : "Choose your store to see its items and prices"}</span>
               )}
             </button>
-            {unpicked.length > 0 && <p className="m-0 text-sm leading-snug text-muted">Choose the Kroger item for each thing. Splooshly forgets your picks when you close it, because Kroger asks apps not to keep them.</p>}
+            {unpicked.length > 0 && (
+              <>
+                <button type="button" onClick={startWalk} className="flex min-h-[60px] items-center gap-3 rounded-[20px] bg-primary-tint py-2 pl-4 pr-2 text-left active:opacity-80">
+                  <span className="min-w-0 flex-1 text-[15px] font-bold leading-snug">
+                    {unpicked.length === 1 ? "1 item needs a product" : `${unpicked.length} items need a product`}
+                  </span>
+                  <span className="btn-primary h-11 flex-none gap-1 pl-4 pr-3 text-[15px]">
+                    Choose
+                    <ChevronRight size={18} aria-hidden />
+                  </span>
+                </button>
+                <p className="m-0 text-[13px] leading-snug text-muted">Splooshly forgets your picks when you close it, because Kroger asks apps not to keep them.</p>
+              </>
+            )}
+            <label className="flex min-h-[44px] items-center gap-3 px-3">
+              <input
+                type="checkbox"
+                checked={allOn}
+                ref={(el) => {
+                  if (el) el.indeterminate = !allOn && selected.length > 0;
+                }}
+                onChange={selectAll}
+                className="m-0 h-6 w-6 flex-none accent-primary"
+              />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-[15px] font-bold leading-tight">Select all</span>
+                {leftOff > 0 && <span className="text-xs text-muted">Leaves off {leftOff} already in your cart</span>}
+              </span>
+              <span className="flex-none text-[13px] text-muted">
+                {selected.length} of {items.length}
+              </span>
+            </label>
             {items.map((l) => {
               const pick = pickFor(l);
               const s = get(l);
@@ -231,75 +305,218 @@ function KrogerSend() {
           </>
         )}
       </div>
-      {picking && <PickSheet item={picking} store={kept.store} onPick={(p) => kept.pick(picking.item_name, p)} onStore={() => askStore(picking)} onClose={closePicker} />}
+      {picking && (
+        <PickSheet
+          item={picking}
+          store={kept.store}
+          finder={finder}
+          order={order}
+          onOrder={setOrder}
+          chosen={pickFor(picking)?.upc}
+          onPick={(p) => kept.pick(picking.item_name, p)}
+          onStore={() => askStore(picking)}
+          onClose={closePicker}
+        />
+      )}
+      {walk && step && !store && (
+        <WalkSheet
+          item={step}
+          at={walk.at}
+          total={steps.length}
+          store={kept.store}
+          finder={finder}
+          order={order}
+          onOrder={setOrder}
+          chosen={pickFor(step)?.upc}
+          onPick={(p) => kept.pick(step.item_name, p)}
+          onStore={() => setStore(true)}
+          onMove={move}
+          onClose={closeWalk}
+        />
+      )}
       {store && (
         <StoreSheet
           chosen={!!kept.store}
           onChoose={(s) => {
             kept.chooseStore(s);
             if (next) setPicking(next);
+            closeStore();
           }}
           onSkip={
-            next && !noStore
+            (next || walk) && undecided
               ? () => {
                   setNoStore(true);
-                  setPicking(next);
+                  if (next) setPicking(next);
                   closeStore();
                 }
               : undefined
           }
-          onClose={closeStore}
+          onClose={cancelStore}
         />
       )}
     </FullScreen>
   );
 }
 
-function PickSheet({ item, store, onPick, onStore, onClose }: { item: ShoppingListItem; store: { id: string; name: string } | null; onPick: (p: KrogerPick) => void; onStore: () => void; onClose: () => void }) {
-  const storeId = store?.id ?? "";
+type Found = { list: Pick[]; err: string | null };
+/** Searches made while this screen is open. In memory only, so nothing from Kroger is kept. */
+interface Finder {
+  peek: (term: string) => Found | undefined;
+  find: (term: string) => Promise<Found>;
+}
+
+function useFinder(storeId: string): Finder {
+  const done = useRef(new Map<string, Found>());
+  const asked = useRef(new Map<string, Promise<Found>>());
+  return useMemo(() => {
+    const key = (term: string) => `${storeId}|${term.trim().toLowerCase()}`;
+    return {
+      peek: (term) => done.current.get(key(term)),
+      find: (term) => {
+        const id = key(term);
+        const before = asked.current.get(id);
+        if (before) return before;
+        const now = (async (): Promise<Found> => {
+          const r = await api<{ products: Pick[] }>(`/api/kroger/products?${new URLSearchParams({ term, location: storeId })}`);
+          // A failed search is asked again next time.
+          if (!r.ok) {
+            asked.current.delete(id);
+            return { list: [], err: r.error };
+          }
+          const found = { list: r.data.products, err: null };
+          done.current.set(id, found);
+          return found;
+        })();
+        asked.current.set(id, now);
+        return now;
+      },
+    };
+  }, [storeId]);
+}
+
+type Order = "match" | "price";
+interface PickProps {
+  item: ShoppingListItem;
+  store: { id: string; name: string } | null;
+  finder: Finder;
+  order: Order;
+  onOrder: (o: Order) => void;
+  /** The product chosen for this item so far. */
+  chosen?: string;
+  onPick: (p: KrogerPick) => void;
+  onStore: () => void;
+}
+
+/** One item, opened from its own row. */
+function PickSheet({ onClose, ...p }: PickProps & { onClose: () => void }) {
+  return (
+    <Sheet title={p.item.item_name} onClose={onClose}>
+      <Products
+        {...p}
+        searchOpen
+        onPick={(x) => {
+          p.onPick(x);
+          onClose();
+        }}
+      />
+    </Sheet>
+  );
+}
+
+/** Every item that still needs a product, one after another. A tap chooses and moves on. */
+function WalkSheet({ at, total, onMove, onClose, ...p }: PickProps & { at: number; total: number; onMove: (by: 1 | -1) => void; onClose: () => void }) {
+  const [searching, setSearching] = useState<string | null>(null);
+  const footer = (
+    <div className="grid grid-cols-3 gap-2">
+      <button type="button" onClick={() => onMove(-1)} disabled={at === 0} className="btn-ghost h-[52px] gap-1 text-[15px] disabled:opacity-40">
+        <ChevronLeft size={18} aria-hidden />
+        Back
+      </button>
+      <button type="button" onClick={() => setSearching(searching === p.item.id ? null : p.item.id)} aria-expanded={searching === p.item.id} className="btn-ghost h-[52px] gap-1.5 text-[15px]">
+        <Search size={17} aria-hidden />
+        Search
+      </button>
+      <button type="button" onClick={() => onMove(1)} className="btn-ghost h-[52px] gap-1 text-[15px]">
+        {p.chosen ? (at + 1 === total ? "Done" : "Next") : "Skip"}
+        <ChevronRight size={18} aria-hidden />
+      </button>
+    </div>
+  );
+  return (
+    <Sheet title={p.item.item_name} onClose={onClose} footer={footer} tall step={p.item.id}>
+      <div className="mb-3 flex items-center gap-3">
+        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-track" aria-hidden>
+          <div className="h-full rounded-full bg-primary" style={{ width: `${((at + 1) / total) * 100}%` }} />
+        </div>
+        <p role="status" className="m-0 flex-none text-[13px] font-semibold text-muted">
+          <span className="sr-only">{p.item.item_name}, </span>
+          {at + 1} of {total}
+        </p>
+      </div>
+      {p.item.quantity_text && <p className="m-0 mb-3 text-sm text-muted">On your list: {p.item.quantity_text}</p>}
+      <Products {...p} searchOpen={searching === p.item.id} onPicked={() => onMove(1)} />
+    </Sheet>
+  );
+}
+
+function Products({ item, store, finder, order, onOrder, chosen, onPick, onStore, searchOpen, onPicked }: PickProps & { searchOpen: boolean; onPicked?: () => void }) {
+  const [term, setTerm] = useState(item.item_name);
   const [q, setQ] = useState(item.item_name);
-  const [list, setList] = useState<Pick[] | null>(null);
-  const [order, setOrder] = useState<"match" | "price">("match");
+  const [found, setFound] = useState<Found | null>(() => finder.peek(item.item_name) ?? null);
+  const [tapped, setTapped] = useState<string | null>(null);
+  const opened = useRef(Date.now());
+  const list = found?.list;
   const priced = list?.some((p) => p.price !== null);
   const shown = order === "price" && priced ? [...list!].sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity)) : list;
-  const [err, setErr] = useState<string | null>(null);
-  const search = useCallback(
-    async (term: string) => {
-      setList(null);
-      setErr(null);
-      const r = await api<{ products: Pick[] }>(`/api/kroger/products?${new URLSearchParams({ term, location: storeId })}`);
-      if (r.ok) setList(r.data.products);
-      else {
-        setList([]);
-        setErr(r.error);
-      }
-    },
-    [storeId]
-  );
   useEffect(() => {
-    search(item.item_name);
-  }, [search, item.item_name]);
+    let current = true;
+    setFound(finder.peek(term) ?? null);
+    finder.find(term).then((f) => current && setFound(f));
+    return () => {
+      current = false;
+    };
+  }, [finder, term]);
+
+  // The tick shows for a moment before the next item comes in.
+  const picked = useRef(onPicked);
+  picked.current = onPicked;
+  useEffect(() => {
+    if (!tapped) return;
+    const t = setTimeout(() => picked.current?.(), 220);
+    return () => clearTimeout(t);
+  }, [tapped]);
+  function tap(p: Pick) {
+    // A double tap on one item must not also choose the next one.
+    if (onPicked && (tapped || Date.now() - opened.current < 250)) return;
+    onPick({ upc: p.upc, description: p.description, size: p.size, price: p.price });
+    if (onPicked) setTapped(p.upc);
+  }
+  const nothing = list?.length === 0;
   return (
-    <Sheet title={item.item_name} onClose={onClose}>
-      <form
-        className="mb-3 flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          search(q);
-        }}
-      >
-        <input type="search" aria-label="Search Kroger" className="fld !h-12" value={q} onChange={(e) => setQ(e.target.value)} />
-        <button type="submit" aria-label="Search" className="btn-primary h-12 w-12 flex-none">
-          <Search size={20} aria-hidden />
-        </button>
-      </form>
+    <>
+      {(searchOpen || nothing) && (
+        <form
+          className="mb-3 flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            // The same words again are a second try after a failed search.
+            if (q === term) finder.find(q).then(setFound);
+            else setTerm(q);
+          }}
+        >
+          <input type="search" aria-label="Search Kroger" autoFocus={!!onPicked && searchOpen} className="fld !h-12" value={q} onChange={(e) => setQ(e.target.value)} />
+          <button type="submit" aria-label="Search" className="btn-primary h-12 w-12 flex-none">
+            <Search size={20} aria-hidden />
+          </button>
+        </form>
+      )}
       {!store && (
         <button type="button" onClick={onStore} className="mb-3 flex min-h-[44px] w-full items-center gap-2 rounded-2xl bg-primary-tint px-4 py-2 text-left text-sm font-bold text-primary">
           <MapPin size={17} className="flex-none" aria-hidden />
           Choose your store to see prices
         </button>
       )}
-      {store && (
+      {store && !onPicked && (
         <button type="button" onClick={onStore} className="mb-2 flex min-h-[44px] w-full items-center gap-2 text-left text-sm font-semibold text-muted">
           <MapPin size={17} className="flex-none text-primary" aria-hidden />
           <span>
@@ -312,7 +529,7 @@ function PickSheet({ item, store, onPick, onStore, onClose }: { item: ShoppingLi
           <Segmented
             label="Order"
             value={order}
-            onChange={setOrder}
+            onChange={onOrder}
             options={[
               { value: "match", label: "Best match" },
               { value: "price", label: "Lowest price" },
@@ -328,49 +545,57 @@ function PickSheet({ item, store, onPick, onStore, onClose }: { item: ShoppingLi
           </button>
         </p>
       )}
-      {shown === null ? (
+      {!shown ? (
         <p className="py-6 text-center text-sm text-muted">Searching Kroger…</p>
-      ) : shown.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted">{err ?? "Nothing found. Try fewer words."}</p>
+      ) : nothing ? (
+        <p className="py-6 text-center text-sm text-muted">{found?.err ?? "Nothing found. Try fewer words."}</p>
       ) : (
         <div className="card overflow-hidden py-1">
-          {shown.map((p) => (
-            <button
-              key={p.upc}
-              type="button"
-              className="flex min-h-[64px] w-full items-center gap-3 border-t border-divider px-3 py-2 text-left first:border-t-0"
-              onClick={() => {
-                onPick({ upc: p.upc, description: p.description, size: p.size, price: p.price });
-                onClose();
-              }}
-            >
-              {p.image_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={p.image_url} alt="" className="h-12 w-12 flex-none object-contain" />
-              ) : (
-                <span className="h-12 w-12 flex-none rounded-xl bg-soft" aria-hidden />
-              )}
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-[15px] font-semibold leading-snug">{p.description}</span>
-                <span className="text-[13px] text-muted">{p.size}</span>
-              </span>
-              {p.price !== null ? (
-                <span className="flex flex-none flex-col items-end text-right">
-                  <span className={`text-base font-extrabold ${p.was ? "text-danger-ink" : ""}`}>
-                    {p.was && <span className="sr-only">Sale price </span>}
-                    {money(p.price)}
-                  </span>
-                  {p.was && <span className="text-xs text-muted">Sale, was {money(p.was)}</span>}
-                  {unitPrice(p.price, p.size) && <span className="text-xs text-muted">{unitPrice(p.price, p.size)}</span>}
+          {shown.map((p) => {
+            const on = p.upc === (tapped ?? chosen);
+            return (
+              <button
+                key={p.upc}
+                type="button"
+                aria-pressed={on}
+                className={`flex min-h-[72px] w-full items-center gap-3 border-t border-divider px-3 py-2 text-left first:border-t-0 active:bg-primary-tint ${on ? "bg-primary-tint" : ""}`}
+                onClick={() => tap(p)}
+              >
+                <span className="relative h-14 w-14 flex-none">
+                  {p.image_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={p.image_url} alt="" className="h-14 w-14 rounded-xl object-contain" />
+                  ) : (
+                    <span className="block h-14 w-14 rounded-xl bg-soft" aria-hidden />
+                  )}
+                  {on && (
+                    <span className="absolute -right-1 -top-1 flex h-6 w-6 items-center justify-center rounded-full bg-primary text-white" aria-hidden>
+                      <Check size={15} strokeWidth={3} />
+                    </span>
+                  )}
                 </span>
-              ) : (
-                priced && <span className="flex-none text-[13px] text-muted">No price</span>
-              )}
-            </button>
-          ))}
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="text-[15px] font-semibold leading-snug">{p.description}</span>
+                  <span className="text-[13px] text-muted">{p.size}</span>
+                </span>
+                {p.price !== null ? (
+                  <span className="flex flex-none flex-col items-end text-right">
+                    <span className={`text-base font-extrabold ${p.was ? "text-danger-ink" : ""}`}>
+                      {p.was && <span className="sr-only">Sale price </span>}
+                      {money(p.price)}
+                    </span>
+                    {p.was && <span className="text-xs text-muted">Sale, was {money(p.was)}</span>}
+                    {unitPrice(p.price, p.size) && <span className="text-xs text-muted">{unitPrice(p.price, p.size)}</span>}
+                  </span>
+                ) : (
+                  priced && <span className="flex-none text-[13px] text-muted">No price</span>
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
-    </Sheet>
+    </>
   );
 }
 
@@ -379,10 +604,7 @@ function StoreSheet({ chosen, onChoose, onSkip, onClose }: { chosen: boolean; on
   const [list, setList] = useState<KrogerStore[] | null>(null);
   const [looking, setLooking] = useState<"here" | "zip" | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const choose = (s: KrogerStore) => {
-    onChoose(storeLabel(s));
-    onClose();
-  };
+  const choose = (s: KrogerStore) => onChoose(storeLabel(s));
   async function look(where: "here" | "zip", code = zip) {
     if (looking) return;
     setLooking(where);
