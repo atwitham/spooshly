@@ -147,7 +147,9 @@ export async function findProducts(term: string, location = "") {
 
 interface KLocation {
   locationId?: string;
+  chain?: string;
   name?: string;
+  departments?: { name?: string }[];
   address?: { addressLine1?: string; city?: string };
 }
 
@@ -157,5 +159,5 @@ export async function findStores(zip: string) {
   if (!data) return null;
   return (data.data ?? [])
     .filter((l) => l.locationId)
-    .map((l) => ({ id: l.locationId!, name: l.name ?? "Kroger", address: [l.address?.addressLine1, l.address?.city].filter(Boolean).join(", ") }));
+    .map((l) => ({ id: l.locationId!, chain: l.chain ?? null, departments: l.departments?.length ?? 0, name: l.name ?? "Kroger", address: [l.address?.addressLine1, l.address?.city].filter(Boolean).join(", ") }));
 }
