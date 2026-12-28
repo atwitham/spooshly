@@ -1,16 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import { BookOpen, Check, Clock, ExternalLink, Pencil, Plus, ShoppingCart, Trash2, Users } from "lucide-react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useMemo, useRef, useState } from "react";
+import { CalendarPlus, Check, ChefHat, Clock, ExternalLink, Pencil, Pin, Plus, ShoppingCart, Tag, Trash2, Users } from "lucide-react";
 import { useKitchen } from "@/lib/KitchenProvider";
-import { deleteRecipe, forgetMatch, saveMatches, setRecipeCookbooks } from "@/lib/extras";
-import { type IngredientStatus, checkRecipe, fmtMinutes } from "@/lib/recipes";
+import { deleteRecipe, forgetMatch, markRecipe, saveMatches, setRecipeCookbooks } from "@/lib/extras";
+import { type Measures, convertText, readYield, showIngredient, stepsNameAmounts, yieldLabel } from "@/lib/measures";
+import { type IngredientStatus, type Recipe, checkRecipe, fmtMinutes } from "@/lib/recipes";
 import { titleCase } from "@/lib/match";
 import type { Product } from "@/lib/types";
-import { BackButton, Spinner, StatusChip } from "@/components/ui";
-import { CookbookPicker, RecipePhoto, bookColor, useAddIngredients } from "@/components/recipes";
+import { BackButton, Segmented, Spinner, StatusChip } from "@/components/ui";
+import { CookbookPicker, RecipePhoto, ServingsStepper, Stars, TagPicker, bookColor, useAddIngredients, useMeasures } from "@/components/recipes";
+import { PlanSheet } from "@/components/PlanMeal";
+import CookedSheet from "@/components/CookedSheet";
+import { BookIcon } from "@/components/bookIcons";
 import DatabaseStep from "@/components/DatabaseStep";
 import ProductCombobox from "@/components/ProductCombobox";
 import Sheet from "@/components/Sheet";
@@ -31,11 +35,21 @@ export default function RecipePage() {
   const addIngredients = useAddIngredients();
   const [match, setMatch] = useState<IngredientStatus | null>(null);
   const [booksOpen, setBooksOpen] = useState(false);
+  const [sheet, setSheet] = useState<"plan" | "tags" | "cooked" | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
+  const [measures, setMeasures] = useMeasures();
+  // Opened from the meal plan: show it for that many people.
+  const mealId = useSearchParams().get("meal");
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  // Pin and stars show at once and save one after another, so a quick second tap is never lost.
+  const [marks, setMarks] = useState<Partial<Pick<Recipe, "pinned" | "rating">>>({});
+  const saves = useRef<Promise<unknown>>(Promise.resolve());
+
   const recipe = k.extras.recipes.find((r) => r.id === id);
-  const m = useMemo(() => (recipe ? checkRecipe(recipe, k.view) : null), [recipe, k.view]);
+  const times = picked ?? k.extras.meals.find((x) => x.id === mealId && x.recipe_id === id)?.times ?? 1;
+  const m = useMemo(() => (recipe ? checkRecipe(recipe, k.view, times) : null), [recipe, k.view, times]);
 
   if (!k.ready) return <Spinner />;
   if (!k.extras.ready)
@@ -50,6 +64,24 @@ export default function RecipePage() {
   const books = k.extras.cookbooks.filter((b) => bookIds.includes(b.id));
   const toBuy = m.need.filter((i) => !i.onList);
   const time = fmtMinutes(recipe.total_minutes);
+  const y = readYield(recipe.servings);
+  const planReady = k.extras.planReady;
+  const tags = recipe.tags ?? [];
+  const pinned = marks.pinned ?? !!recipe.pinned;
+  const rating = marks.rating !== undefined ? marks.rating : recipe.rating;
+  const mark = (change: Partial<Pick<Recipe, "pinned" | "rating">>, said?: string) => {
+    setMarks((x) => ({ ...x, ...change }));
+    saves.current = saves.current.then(async () => {
+      try {
+        await markRecipe(id, change);
+        await k.reload();
+        if (said) k.toast(said);
+      } catch {
+        setMarks({});
+        k.toast("That didn’t save. Try again.");
+      }
+    });
+  };
 
   const run = async (f: () => Promise<unknown>) => {
     setBusy(true);
@@ -69,9 +101,22 @@ export default function RecipePage() {
         <div className="absolute left-4 top-4">
           <BackButton />
         </div>
-        <Link href={`/recipes/${id}/edit`} aria-label="Edit recipe" className="card absolute right-4 top-4 flex h-11 w-11 items-center justify-center !rounded-[14px]">
-          <Pencil size={19} aria-hidden />
-        </Link>
+        <div className="absolute right-4 top-4 flex gap-2">
+          {planReady && (
+            <button
+              type="button"
+              aria-pressed={pinned}
+              aria-label={pinned ? "Unpin recipe" : "Pin recipe"}
+              onClick={() => mark({ pinned: !pinned }, pinned ? "Unpinned" : "Pinned to the top")}
+              className={`flex h-11 w-11 items-center justify-center rounded-[14px] shadow-soft ${pinned ? "bg-primary text-white" : "bg-surface"}`}
+            >
+              <Pin size={19} className={pinned ? "fill-current" : ""} aria-hidden />
+            </button>
+          )}
+          <Link href={`/recipes/${id}/edit`} aria-label="Edit recipe" className="card flex h-11 w-11 items-center justify-center !rounded-[14px]">
+            <Pencil size={19} aria-hidden />
+          </Link>
+        </div>
       </div>
 
       <main className="flex flex-col gap-5 px-5 pt-4">
@@ -92,6 +137,7 @@ export default function RecipePage() {
               </span>
             )}
           </div>
+          {planReady && <Stars value={rating} onRate={(n) => mark({ rating: n })} />}
           {isWebLink(recipe.source_url) && (
             <a href={recipe.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[32px] items-center gap-1.5 self-start text-sm font-bold text-primary">
               Original recipe on {host(recipe.source_url)}
@@ -101,7 +147,7 @@ export default function RecipePage() {
           <div className="flex flex-wrap gap-2">
             {books.map((b) => (
               <Link key={b.id} href={`/recipes/cookbook/${b.id}`} className="flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-bold" style={{ background: bookColor(b.color).tint, color: bookColor(b.color).ink }}>
-                <BookOpen size={14} aria-hidden />
+                <BookIcon icon={b.icon} size={14} />
                 {b.name}
               </Link>
             ))}
@@ -109,6 +155,26 @@ export default function RecipePage() {
               <Plus size={14} strokeWidth={2.6} aria-hidden />
               {books.length ? "Cookbooks" : "Add to a cookbook"}
             </button>
+            {planReady && (
+              <button type="button" onClick={() => setSheet("tags")} aria-label="Edit tags" className="flex h-9 items-center gap-1.5 rounded-full bg-surface px-3 text-[13px] font-bold text-primary shadow-soft">
+                <Tag size={14} aria-hidden />
+                {tags.length ? tags.join(", ") : "Add tags"}
+              </button>
+            )}
+          </div>
+          <div className="mt-1 grid auto-cols-fr grid-flow-col gap-2">
+            {recipe.steps.length > 0 && (
+              <Link href={`/recipes/${id}/cook?times=${times}${mealId ? `&meal=${mealId}` : ""}`} className="btn-primary h-[52px] text-[15px]">
+                <ChefHat size={20} aria-hidden />
+                Start cooking
+              </Link>
+            )}
+            {planReady && (
+              <button type="button" onClick={() => setSheet("plan")} className="btn-ghost h-[52px] gap-2 rounded-2xl text-[15px] font-bold">
+                <CalendarPlus size={19} aria-hidden />
+                Plan it
+              </button>
+            )}
           </div>
         </div>
 
@@ -117,6 +183,22 @@ export default function RecipePage() {
             <h2 id="ing-h" className="d m-0 text-[21px] font-extrabold">
               Ingredients
             </h2>
+            <ServingsStepper y={y} times={times} onChange={setPicked} />
+            {times !== 1 && (
+              <button type="button" onClick={() => setPicked(1)} className="-mt-1 h-9 self-center text-sm font-bold text-primary">
+                Back to the recipe’s {yieldLabel(y, 1)}
+              </button>
+            )}
+            <Segmented<Measures>
+              label="Measures"
+              value={measures}
+              onChange={setMeasures}
+              options={[
+                { value: "original", label: "As written" },
+                { value: "us", label: "US" },
+                { value: "metric", label: "Metric" },
+              ]}
+            />
             {m.need.length > 0 && (
               <button type="button" disabled={busy || toBuy.length === 0} onClick={() => run(() => addIngredients(toBuy))} className="btn-primary h-[52px] text-[15px]">
                 {toBuy.length === 0 ? <Check size={20} aria-hidden /> : <ShoppingCart size={20} strokeWidth={1.9} aria-hidden />}
@@ -127,7 +209,7 @@ export default function RecipePage() {
               {m.items.map((it, i) => (
                 <div key={i}>
                   {it.ingredient.group && it.ingredient.group !== m.items[i - 1]?.ingredient.group && <div className="border-t border-divider px-4 pb-0.5 pt-3 text-[13px] font-bold text-muted first:border-t-0">{it.ingredient.group}</div>}
-                  <IngredientRow item={it} label={m.items.some((o) => o !== it && o.ingredient.text === it.ingredient.text) ? titleCase(it.ingredient.name) : it.ingredient.text} busy={busy} onAdd={() => run(() => addIngredients([it]))} onMatch={() => setMatch(it)} first={i === 0} />
+                  <IngredientRow item={it} label={m.items.some((o) => o !== it && o.ingredient.text === it.ingredient.text) ? titleCase(it.ingredient.name) : showIngredient(it.ingredient.text, times, measures)} busy={busy} onAdd={() => run(() => addIngredients([it]))} onMatch={() => setMatch(it)} first={i === 0} />
                 </div>
               ))}
             </div>
@@ -139,15 +221,26 @@ export default function RecipePage() {
             <h2 id="steps-h" className="d m-0 text-[21px] font-extrabold">
               Instructions
             </h2>
+            {times !== 1 && (
+              <p className="m-0 rounded-2xl bg-warn-tint px-4 py-3 text-sm font-semibold leading-snug text-warn-ink">
+                {stepsNameAmounts(recipe.steps) ? `Amounts in the steps are still for ${yieldLabel(y, 1)}. ` : ""}Cooking time and pan size may change too.
+              </p>
+            )}
             <ol className="m-0 flex list-none flex-col gap-4 p-0">
               {recipe.steps.map((s, i) => (
                 <li key={i} className="flex gap-3.5">
                   <span className="d flex h-8 w-8 flex-none items-center justify-center rounded-full bg-ink text-[15px] font-extrabold text-accent">{i + 1}</span>
-                  <p className="m-0 min-w-0 flex-1 pt-1 text-[17px] leading-[1.5]">{s}</p>
+                  <p className="m-0 min-w-0 flex-1 pt-1 text-[17px] leading-[1.5]">{convertText(s, measures)}</p>
                 </li>
               ))}
             </ol>
           </section>
+        )}
+
+        {recipe.ingredients.length > 0 && (
+          <button type="button" onClick={() => setSheet("cooked")} className="btn-ghost h-14 gap-2 rounded-2xl text-base font-bold text-primary">
+            <Check size={20} strokeWidth={2.6} aria-hidden />I cooked this
+          </button>
         )}
 
         {recipe.notes && (
@@ -169,7 +262,7 @@ export default function RecipePage() {
                 disabled={busy}
                 onClick={() =>
                   run(async () => {
-                    const undo = await deleteRecipe(recipe, bookIds);
+                    const undo = await deleteRecipe(recipe, bookIds, k.extras.meals.filter((x) => x.recipe_id === id));
                     router.replace("/recipes");
                     await k.reload();
                     k.toast("Recipe deleted", undo);
@@ -191,6 +284,9 @@ export default function RecipePage() {
 
       {match && <MatchSheet item={match} onClose={() => setMatch(null)} />}
       {booksOpen && <BooksSheet householdId={recipe.household_id} recipeId={id} current={bookIds} onClose={() => setBooksOpen(false)} />}
+      {sheet === "plan" && <PlanSheet recipe={recipe} times={times} onClose={() => setSheet(null)} />}
+      {sheet === "cooked" && <CookedSheet recipe={recipe} times={times} mealId={mealId} onClose={() => setSheet(null)} />}
+      {sheet === "tags" && <TagsSheet current={tags} busy={busy} onClose={() => setSheet(null)} onSave={(t) => run(async () => { await markRecipe(id, { tags: t }); await k.reload(); }).then(() => setSheet(null))} />}
     </div>
   );
 }
@@ -269,6 +365,23 @@ function MatchSheet({ item, onClose }: { item: IngredientStatus; onClose: () => 
         )}
         <p className="m-0 text-[13px] text-muted">Splooshly remembers this for every recipe.</p>
       </div>
+    </Sheet>
+  );
+}
+
+function TagsSheet({ current, busy, onSave, onClose }: { current: string[]; busy: boolean; onSave: (t: string[]) => void; onClose: () => void }) {
+  const [sel, setSel] = useState(current);
+  return (
+    <Sheet
+      title="Tags"
+      onClose={onClose}
+      footer={
+        <button type="button" disabled={busy} onClick={() => onSave(sel)} className="btn-primary h-[52px] w-full text-base">
+          Save tags
+        </button>
+      }
+    >
+      <TagPicker selected={sel} onChange={setSel} />
     </Sheet>
   );
 }

@@ -5,7 +5,8 @@ import { ArrowDown, ArrowUp, ExternalLink, Plus, X } from "lucide-react";
 import { type Ingredient, parseIngredientLine } from "@/lib/ingredients";
 import type { RecipeInput } from "@/lib/extras";
 import { FullScreen, centerOnFocus } from "./ui";
-import { CookbookPicker, RecipePhoto } from "./recipes";
+import { useKitchen } from "@/lib/KitchenProvider";
+import { CookbookPicker, RecipePhoto, TagPicker } from "./recipes";
 
 export interface EditorDraft {
   recipe: RecipeInput;
@@ -56,6 +57,8 @@ export default function RecipeEditor({
   const [steps, setSteps] = useState<{ id: number; text: string }[]>(() => (r0.steps.length ? r0.steps : [""]).map((text) => ({ id: nextId++, text })));
   const [notes, setNotes] = useState(r0.notes ?? "");
   const [books, setBooks] = useState(initial.cookbookIds);
+  const [tags, setTags] = useState(r0.tags ?? []);
+  const { planReady } = useKitchen().extras;
   const [link, setLink] = useState(r0.source_url ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -82,7 +85,7 @@ export default function RecipeEditor({
         return l.from.length && l.from[0].text === t ? l.from : parseIngredientLine(t, l.group);
       });
       await onSave({
-        recipe: { ...r0, title: name, servings: servings.trim() || null, total_minutes: Number(minutes) > 0 ? Math.round(Number(minutes)) : null, ingredients, steps: steps.map((s) => s.text.trim()).filter(Boolean), notes, source_url: source },
+        recipe: { ...r0, title: name, servings: servings.trim() || null, total_minutes: Number(minutes) > 0 ? Math.round(Number(minutes)) : null, ingredients, steps: steps.map((s) => s.text.trim()).filter(Boolean), notes, source_url: source, tags },
         cookbookIds: books,
       });
     } catch (e) {
@@ -140,6 +143,12 @@ export default function RecipeEditor({
           <span className="lbl">Cookbooks</span>
           <CookbookPicker selected={books} onChange={setBooks} />
         </div>
+        {planReady && (
+          <div className="flex flex-col gap-2">
+            <span className="lbl">Tags</span>
+            <TagPicker selected={tags} onChange={setTags} />
+          </div>
+        )}
 
         <section className="flex flex-col gap-2">
           <h2 className="lbl m-0">Ingredients · one per line</h2>

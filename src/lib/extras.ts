@@ -9,7 +9,7 @@ import { supabase } from "./supabaseClient";
 import { fetchAll } from "./db";
 import type { ImportedRecipe } from "./recipeImport";
 import { type MatchSource, type NameMatch, matchKey } from "./match";
-import type { Cookbook, CookbookEntry, Recipe } from "./recipes";
+import type { Cookbook, CookbookEntry, PlannedMeal, Recipe } from "./recipes";
 import { normalizedKey } from "./normalize";
 import type { ShoppingListItem } from "./types";
 
@@ -31,22 +31,35 @@ export interface Extras {
   entries: CookbookEntry[];
   matches: NameMatch[];
   krogerItems: KrogerItem[];
+  /** Meal plan, pins, ratings and tags: false until the Dec 28 database step. */
+  planReady: boolean;
+  meals: PlannedMeal[];
 }
-export const emptyExtras: Extras = { ready: false, recipes: [], cookbooks: [], entries: [], matches: [], krogerItems: [] };
+export const emptyExtras: Extras = { planReady: false, meals: [], ready: false, recipes: [], cookbooks: [], entries: [], matches: [], krogerItems: [] };
 
 const missingTable = (e: unknown) => {
   const x = e as { code?: string; message?: string };
   return /42P01|PGRST205|schema cache|does not exist/i.test(`${x?.code ?? ""} ${x?.message ?? ""}`);
 };
 
+async function loadMeals(householdId: string): Promise<PlannedMeal[] | null> {
+  try {
+    return (await fetchAll<PlannedMeal>("planned_meals", householdId)).map((m) => ({ ...m, times: Number(m.times) }));
+  } catch (e) {
+    if (missingTable(e)) return null;
+    throw e;
+  }
+}
+
 export async function loadExtras(householdId: string): Promise<Extras> {
   try {
-    const [recipes, cookbooks, entries, matches, krogerItems] = await Promise.all([
+    const [recipes, cookbooks, entries, matches, krogerItems, meals] = await Promise.all([
       fetchAll<Recipe>("recipes", householdId),
       fetchAll<Cookbook>("cookbooks", householdId),
       fetchAll<CookbookEntry>("cookbook_recipes", householdId, "created_at", "recipe_id"),
       fetchAll<NameMatch>("name_matches", householdId, "updated_at"),
       fetchAll<KrogerItem>("kroger_items", householdId, "updated_at"),
+      loadMeals(householdId),
     ]);
     return {
       ready: true,
@@ -55,6 +68,8 @@ export async function loadExtras(householdId: string): Promise<Extras> {
       entries,
       matches,
       krogerItems,
+      planReady: meals !== null,
+      meals: meals ?? [],
     };
   } catch (e) {
     if (missingTable(e)) return emptyExtras;
@@ -65,9 +80,10 @@ export async function loadExtras(householdId: string): Promise<Extras> {
 // ---------------------------------------------------------------------------
 // Recipes
 // ---------------------------------------------------------------------------
-export type RecipeInput = Omit<ImportedRecipe, "title"> & { title: string; notes: string | null };
+export type RecipeInput = Omit<ImportedRecipe, "title" | "tags"> & { tags?: string[] } & { title: string; notes: string | null };
 
-const row = (r: RecipeInput) => ({
+const row = (r: RecipeInput, withTags: boolean) => ({
+  ...(withTags ? { tags: r.tags ?? [] } : {}),
   title: r.title.trim() || "Untitled recipe",
   source_url: r.source_url,
   image_url: r.image_url,
@@ -78,40 +94,78 @@ const row = (r: RecipeInput) => ({
   notes: r.notes?.trim() || null,
 });
 
-export async function createRecipe(householdId: string, r: RecipeInput, cookbookIds: string[], userId: string | null): Promise<string> {
-  const { data, error } = await supabase.from("recipes").insert({ household_id: householdId, added_by: userId, ...row(r) }).select("id").single();
+export async function createRecipe(householdId: string, r: RecipeInput, cookbookIds: string[], userId: string | null, withTags: boolean): Promise<string> {
+  const { data, error } = await supabase.from("recipes").insert({ household_id: householdId, added_by: userId, ...row(r, withTags) }).select("id").single();
   if (error) throw error;
   await setRecipeCookbooks(householdId, data.id, cookbookIds, []);
   return data.id as string;
 }
 
-export async function updateRecipe(id: string, r: RecipeInput) {
-  const { error } = await supabase.from("recipes").update(row(r)).eq("id", id);
+export async function updateRecipe(id: string, r: RecipeInput, withTags: boolean) {
+  const { error } = await supabase.from("recipes").update(row(r, withTags)).eq("id", id);
   if (error) throw error;
 }
 
-/** Deletes a recipe; the returned function puts it back, cookbooks included. */
-export async function deleteRecipe(recipe: Recipe, cookbookIds: string[]): Promise<() => Promise<void>> {
+/** Pin, rating or tags on their own. */
+export async function markRecipe(id: string, change: Partial<Pick<Recipe, "pinned" | "rating" | "tags">>) {
+  const { error } = await supabase.from("recipes").update(change).eq("id", id);
+  if (error) throw error;
+}
+
+/** Deletes a recipe; the returned function puts it back, cookbooks and planned meals included. */
+export async function deleteRecipe(recipe: Recipe, cookbookIds: string[], meals: PlannedMeal[]): Promise<() => Promise<void>> {
   const { error } = await supabase.from("recipes").delete().eq("id", recipe.id);
   if (error) throw error;
   return async () => {
     const { error: e } = await supabase.from("recipes").insert(recipe);
     if (e) throw e;
     await setRecipeCookbooks(recipe.household_id, recipe.id, cookbookIds, []);
+    if (meals.length) {
+      const { error: e2 } = await supabase.from("planned_meals").insert(meals);
+      if (e2) throw e2;
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Meal plan
+// ---------------------------------------------------------------------------
+export async function planMeal(householdId: string, recipeId: string, day: string, times: number, userId: string | null): Promise<string> {
+  const { data, error } = await supabase
+    .from("planned_meals")
+    .insert({ household_id: householdId, recipe_id: recipeId, planned_for: day, times: Math.round(times * 10000) / 10000, added_by: userId })
+    .select("id")
+    .single();
+  if (error) throw error;
+  return data.id as string;
+}
+
+export async function changeMeal(id: string, change: Partial<Pick<PlannedMeal, "planned_for" | "times" | "cooked_at">>) {
+  const { error } = await supabase.from("planned_meals").update(change).eq("id", id);
+  if (error) throw error;
+}
+
+/** Takes a meal off the plan; the returned function puts it back. */
+export async function removeMeal(meal: PlannedMeal): Promise<() => Promise<void>> {
+  const { error } = await supabase.from("planned_meals").delete().eq("id", meal.id);
+  if (error) throw error;
+  return async () => {
+    const { error: e } = await supabase.from("planned_meals").insert(meal);
+    if (e) throw e;
   };
 }
 
 // ---------------------------------------------------------------------------
 // Cookbooks
 // ---------------------------------------------------------------------------
-export async function createCookbook(householdId: string, name: string, color: string): Promise<string> {
-  const { data, error } = await supabase.from("cookbooks").insert({ household_id: householdId, name: name.trim(), color }).select("id").single();
+export async function createCookbook(householdId: string, name: string, color: string, icon: string | null): Promise<string> {
+  const { data, error } = await supabase.from("cookbooks").insert({ household_id: householdId, name: name.trim(), color, ...(icon ? { icon } : {}) }).select("id").single();
   if (error) throw error;
   return data.id as string;
 }
 
-export async function updateCookbook(id: string, name: string, color: string) {
-  const { error } = await supabase.from("cookbooks").update({ name: name.trim(), color }).eq("id", id);
+export async function updateCookbook(id: string, name: string, color: string, icon: string | null) {
+  const { error } = await supabase.from("cookbooks").update({ name: name.trim(), color, ...(icon ? { icon } : {}) }).eq("id", id);
   if (error) throw error;
 }
 

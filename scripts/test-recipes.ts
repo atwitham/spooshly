@@ -104,6 +104,9 @@ test("what can I make: ready, short, missing, expiring first", () => {
   const stir = checkRecipe(rec("Stir fry", ["1 lb chicken breast", "1 head broccoli", "1/4 cup soy sauce", "2 cups rice", "Salt and pepper"]), v);
   assert.equal(stir.label, "Ready to make");
   assert.deepEqual(stir.useSoon.map((p) => p.name), ["Broccoli"]);
+  const party = checkRecipe(rec("Party", ["2 heads broccoli"]), v).items[0];
+  assert.deepEqual([party.status, party.detail, party.shortBy], ["low", "Only 1 on hand", 1]);
+  assert.equal(checkRecipe(rec("A bit more", ["1 1/4 heads broccoli"]), v).label, "Ready to make");
   const beef = checkRecipe(rec("Burgers", ["1 lb ground beef", "1 onion", "1 lime"]), v);
   assert.deepEqual(beef.items.map((i) => i.status), ["low", "missing", "missing"]);
   assert.equal(beef.items[1].detail, "What you have is past its date");

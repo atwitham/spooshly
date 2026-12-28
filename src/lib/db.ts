@@ -301,6 +301,25 @@ export async function logUse(input: UseInput): Promise<() => Promise<void>> {
   };
 }
 
+/**
+ * "I cooked this": logs every item as used, one package at a time. All of
+ * it happens or none of it does, and the returned function puts it all back.
+ */
+export async function logCooked(takes: { pkg: InventoryItem; product: Product; amount: number }[], userId: string | null): Promise<() => Promise<void>> {
+  const undos: (() => Promise<void>)[] = [];
+  const undo = async () => {
+    for (const u of [...undos].reverse()) await u();
+  };
+  const occurredAt = new Date();
+  try {
+    for (const t of takes) undos.push(await logUse({ ...t, kind: "used", occurredAt, userId }));
+  } catch (e) {
+    await undo();
+    throw e;
+  }
+  return undo;
+}
+
 /** Removes a mistaken entry. Never writes a usage event. */
 export async function deletePackage(pkg: InventoryItem, product: Product | undefined, userId: string | null) {
   await logActivity({

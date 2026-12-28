@@ -21,7 +21,7 @@ export default function EditRecipePage() {
       saveLabel="Save changes"
       onCancel={() => router.back()}
       onSave={async (d) => {
-        await updateRecipe(id, d.recipe);
+        await updateRecipe(id, d.recipe, k.extras.planReady);
         await setRecipeCookbooks(recipe.household_id, id, d.cookbookIds, books);
         await k.reload();
         k.toast("Changes saved");

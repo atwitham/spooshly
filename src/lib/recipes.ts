@@ -2,7 +2,8 @@
  * What's on hand for a recipe, and which recipes to suggest. Pure.
  */
 import { daysUntil } from "./dates";
-import { amountLabel, ingredientBase, type Ingredient } from "./ingredients";
+import { ingredientBase, type Ingredient } from "./ingredients";
+import { type Measures, listAmount, scaleIngredients } from "./measures";
 import { coreTokens, matchProduct, type NameMatch } from "./match";
 import { type Package, type Product, type ShoppingListItem, hasRealExpiry } from "./types";
 import { fmtNum, formatQty, toBase, unitKind } from "./units";
@@ -18,9 +19,26 @@ export interface Recipe {
   ingredients: Ingredient[];
   steps: string[];
   notes: string | null;
+  /** These three arrive with the Dec 28 database step. */
+  pinned?: boolean;
+  rating?: number | null;
+  tags?: string[];
   added_by: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface PlannedMeal {
+  id: string;
+  household_id: string;
+  recipe_id: string;
+  /** YYYY-MM-DD */
+  planned_for: string;
+  /** How many times the recipe: 6 servings of a recipe for 4 is 1.5. */
+  times: number;
+  cooked_at: string | null;
+  added_by: string | null;
+  created_at: string;
 }
 
 export interface Cookbook {
@@ -28,6 +46,8 @@ export interface Cookbook {
   household_id: string;
   name: string;
   color: string;
+  /** Arrives with the Dec 28 database step; a book when not chosen. */
+  icon?: string | null;
   created_at: string;
 }
 
@@ -52,6 +72,8 @@ export interface IngredientStatus {
   /** Matched food expires within a week. */
   useSoon: boolean;
   onList: boolean;
+  /** When there's some but not enough: the part still to buy, in the recipe's unit. */
+  shortBy?: number;
 }
 
 export interface KitchenView {
@@ -64,6 +86,7 @@ export interface KitchenView {
 }
 
 export const USE_SOON_DAYS = 7;
+const COUNTED = new Set(["head", "can", "jar", "bunch"]);
 
 function isStaple(name: string, staples: string[]) {
   const a = coreTokens(name);
@@ -98,11 +121,13 @@ export function ingredientStatus(ing: Ingredient, v: KitchenView): IngredientSta
       const have = comparable.reduce((s, p) => s + toBase(p.quantity, p.unit), 0);
       const label = `${formatQty(have, m.product.unit_kind, m.product.display_unit)} on hand`;
       // A little short still cooks fine.
-      if (have < need.base * 0.9) return { ...base, status: "low", detail: `Only ${label}`, useSoon };
+      if (have < need.base * 0.9) return { ...base, status: "low", detail: `Only ${label}`, useSoon, shortBy: (ing.qty! * (need.base - have)) / need.base };
       return { ...base, status: "have", detail: label, useSoon };
     }
     if (m.product.unit_kind === "count" && comparable.length > 0) {
       const n = comparable.reduce((s, p) => s + Number(p.quantity), 0);
+      // Heads and cans are counted one by one, so 1 on hand doesn't cover 2. A little short is fine.
+      if (ing.qty && ing.unit && COUNTED.has(ing.unit) && n < ing.qty * 0.75) return { ...base, status: "low", detail: `Only ${fmtNum(n)} on hand`, useSoon, shortBy: ing.qty - n };
       return { ...base, status: "have", detail: `${fmtNum(n)} on hand`, useSoon };
     }
     return { ...base, status: "have", detail: `${good.length} package${good.length === 1 ? "" : "s"} on hand`, useSoon };
@@ -133,8 +158,8 @@ function distinct(items: IngredientStatus[]) {
   });
 }
 
-export function checkRecipe(recipe: Recipe, v: KitchenView): RecipeMatch {
-  const items = recipe.ingredients.map((i) => ingredientStatus(i, v));
+export function checkRecipe(recipe: Recipe, v: KitchenView, times = 1): RecipeMatch {
+  const items = scaleIngredients(recipe.ingredients, times).map((i) => ingredientStatus(i, v));
   const need = distinct(items.filter((i) => i.status === "missing" || i.status === "low"));
   const soon = new Map<string, Product>();
   items.forEach((i) => i.useSoon && i.product && soon.set(i.product.id, i.product));
@@ -167,8 +192,8 @@ export function rankRecipes(recipes: Recipe[], v: KitchenView): RecipeMatch[] {
     );
 }
 
-export function listLabel(i: Ingredient) {
-  return amountLabel(i);
+export function listLabel(i: Ingredient, measures: Measures = "original") {
+  return listAmount(i, measures);
 }
 
 export function fmtMinutes(m: number | null) {

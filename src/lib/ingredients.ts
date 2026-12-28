@@ -21,7 +21,7 @@ const VULGAR: Record<string, string> = {
   "¼": "1/4", "½": "1/2", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8", "⅜": "3/8", "⅝": "5/8", "⅞": "7/8", "⅕": "1/5", "⅖": "2/5", "⅗": "3/5", "⅘": "4/5", "⅙": "1/6", "⅚": "5/6",
 };
 
-const UNIT_WORDS: Record<string, string> = {};
+export const UNIT_WORDS: Record<string, string> = {};
 const def = (unit: string, names: string) => names.split(" ").forEach((n) => (UNIT_WORDS[n] = unit));
 def("cup", "cup cups c");
 def("tbsp", "tablespoon tablespoons tbsp tbsps tbs tb tbl");
@@ -77,9 +77,12 @@ export function ingredientBase(i: Pick<Ingredient, "qty" | "unit">): { kind: Uni
   return u ? { kind: u[0], base: u[1] * i.qty } : null;
 }
 
-const NUM = String.raw`(?:\d+\s+\d+\/\d+|\d+\/\d+|\d*\.\d+|\d+)`;
+export const NUM = String.raw`(?:\d+\s+\d+\/\d+|\d+\/\d+|\d*\.\d+|\d+)`;
 
-function toNumber(s: string): number | null {
+/** "2 - 15 oz cans" / "2 x 400g tins": a count, then the size of each. */
+export const COUNT_X_SIZE = new RegExp(`^(\\d+)\\s*(?:-|x|×)\\s*(${NUM}\\s*-?\\s*(?:ounces?|oz|pounds?|lbs?|grams?|g|ml)\\.?)\\s+(?=(?:cans?|tins?|packages?|pkgs?|packets?|bags?|box(?:es)?|jars?|bottles?)\\b)`, "i");
+
+export function toNumber(s: string): number | null {
   const t = s.trim();
   let m = t.match(/^(\d+)\s+(\d+)\/(\d+)$/);
   if (m) return Number(m[3]) ? Number(m[1]) + Number(m[2]) / Number(m[3]) : null;
@@ -89,7 +92,7 @@ function toNumber(s: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function tidy(s: string) {
+export function tidy(s: string) {
   let t = s.replace(/[¼½¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚]/g, (c) => ` ${VULGAR[c]}`);
   t = t
     .replace(/⁄/g, "/")
@@ -117,6 +120,7 @@ export function parseIngredientLine(line: string, group: string | null = null): 
     ];
   }
 
+  t = t.replace(COUNT_X_SIZE, "$1 ($2) ");
   let qty: number | null = null;
   let unit: string | null = null;
   t = t.replace(/^(?:about|approximately|approx\.?|around|scant|heaping|generous)\s+/i, "");
