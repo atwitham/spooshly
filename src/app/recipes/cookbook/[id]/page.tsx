@@ -7,8 +7,11 @@ import { Check, Pencil, Plus } from "lucide-react";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { deleteCookbook, setCookbookRecipes, updateCookbook } from "@/lib/extras";
 import { checkRecipe } from "@/lib/recipes";
+import { applyFilter, isFiltering, sortRecipes } from "@/lib/recipeFilter";
+import RecipeFilters, { useRecipeFilter } from "@/components/RecipeFilters";
 import { BackButton, Spinner } from "@/components/ui";
 import { CookbookForm, RecipePhoto, RecipeRow, bookColor } from "@/components/recipes";
+import { BookIcon } from "@/components/bookIcons";
 import Sheet from "@/components/Sheet";
 
 export default function CookbookPage() {
@@ -19,9 +22,12 @@ export default function CookbookPage() {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
+  const [filter, setFilter] = useRecipeFilter(`book:${id}`);
   const book = k.extras.cookbooks.find((b) => b.id === id);
   const inside = useMemo(() => k.extras.entries.filter((e) => e.cookbook_id === id).map((e) => e.recipe_id), [k.extras.entries, id]);
   const list = useMemo(() => k.extras.recipes.filter((r) => inside.includes(r.id)).map((r) => checkRecipe(r, k.view)), [k.extras.recipes, inside, k.view]);
+  const shown = useMemo(() => sortRecipes(applyFilter(list, filter), filter.sort), [list, filter]);
+  const recipesInside = useMemo(() => list.map((m) => m.recipe), [list]);
 
   if (!k.ready || (busy && !book)) return <Spinner />;
   if (!book) return <p className="p-6 text-center text-muted">That cookbook isn’t here any more.</p>;
@@ -47,18 +53,23 @@ export default function CookbookPage() {
             <Pencil size={19} aria-hidden />
           </button>
         </div>
-        <div>
-          <h1 className="d m-0 text-[28px] font-extrabold leading-tight">{book.name}</h1>
-          <p className="m-0 mt-1 text-sm font-semibold">
-            {list.length} recipe{list.length === 1 ? "" : "s"}
-          </p>
+        <div className="flex items-end justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="d m-0 text-[28px] font-extrabold leading-tight">{book.name}</h1>
+            <p className="m-0 mt-1 text-sm font-semibold">
+              {list.length} recipe{list.length === 1 ? "" : "s"}
+            </p>
+          </div>
+          <BookIcon icon={book.icon} size={52} strokeWidth={1.6} />
         </div>
       </header>
       <main className="flex flex-col gap-2.5 px-5 pt-4">
-        {list.map((m) => (
+        {list.length > 0 && <RecipeFilters filter={filter} onChange={setFilter} recipes={recipesInside} />}
+        {shown.map((m) => (
           <RecipeRow key={m.recipe.id} match={m} />
         ))}
         {list.length === 0 && <p className="my-4 text-center text-[15px] text-muted">Nothing in {book.name} yet.</p>}
+        {list.length > 0 && shown.length === 0 && isFiltering(filter) && <p className="my-4 text-center text-sm text-muted">No recipes match. Try fewer filters.</p>}
         <div className="mt-1 grid grid-cols-2 gap-2.5">
           <button type="button" disabled={k.extras.recipes.length === 0} onClick={() => (setPicked(inside), setSheet("pick"))} className="btn-ghost h-[52px] gap-2 rounded-2xl text-[15px] font-bold disabled:opacity-50">
             <Check size={18} aria-hidden />
@@ -77,9 +88,9 @@ export default function CookbookPage() {
             initial={book}
             busy={busy}
             cta="Save changes"
-            onSave={(name, color) =>
+            onSave={(name, color, icon) =>
               run(async () => {
-                await updateCookbook(id, name, color);
+                await updateCookbook(id, name, color, icon);
                 await k.reload();
                 setSheet(null);
               })

@@ -11,10 +11,11 @@ import { onHandBase, recommendations, runway, runwayShort } from "@/lib/insights
 import { matchesQuery } from "@/lib/normalize";
 import { CATEGORIES, type InventoryItem, type Product, hasRealExpiry } from "@/lib/types";
 import { formatQty, formatStored } from "@/lib/units";
-import { daysUntil, expiryChip, fmtDay } from "@/lib/dates";
+import { daysUntil, expiryChip, fmtDay, todayISO } from "@/lib/dates";
 import { CategoryIcon, CategoryTile, Spinner, StatusChip, Wordmark } from "@/components/ui";
 import { RecipeRow } from "@/components/recipes";
-import { rankRecipes } from "@/lib/recipes";
+import { checkRecipe, rankRecipes } from "@/lib/recipes";
+import { mealsOn } from "@/lib/plan";
 import UseSheet from "@/components/UseSheet";
 
 export default function HomePage() {
@@ -52,6 +53,8 @@ export default function HomePage() {
 
   // Recipes worth a look tonight: ready, or nearly.
   const ideas = useMemo(() => rankRecipes(k.extras.recipes, k.view).filter((m) => m.need.length <= 2).slice(0, 2), [k.extras.recipes, k.view]);
+
+  const tonight = useMemo(() => mealsOn([todayISO()], k.extras.meals, k.extras.recipes).filter((x) => !x.meal.cooked_at), [k.extras.meals, k.extras.recipes]);
 
   const results = useMemo(() => {
     if (!q.trim()) return [];
@@ -171,6 +174,22 @@ export default function HomePage() {
                 </div>
               )}
             </div>
+
+            {tonight.length > 0 && (
+              <section aria-labelledby="plan-h" className="flex flex-col gap-2.5">
+                <div className="flex items-baseline justify-between">
+                  <h2 id="plan-h" className="eyebrow">
+                    On today’s plan
+                  </h2>
+                  <Link href="/recipes/plan" className="text-sm font-bold text-primary">
+                    Meal plan
+                  </Link>
+                </div>
+                {tonight.map(({ meal, recipe }) => (
+                  <RecipeRow key={meal.id} match={checkRecipe(recipe, k.view, meal.times)} href={`/recipes/${recipe.id}?meal=${meal.id}`} />
+                ))}
+              </section>
+            )}
 
             {recs.length > 0 && (
               <section aria-labelledby="restock-h" className="flex flex-col gap-3 rounded-[26px] bg-primary-tint p-[18px]">

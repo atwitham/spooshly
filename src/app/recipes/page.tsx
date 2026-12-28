@@ -2,25 +2,32 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { BookOpen, Link2, Plus, Search, SlidersHorizontal, X } from "lucide-react";
+import { CalendarDays, ChevronRight, Link2, Plus, SlidersHorizontal, X } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { createCookbook } from "@/lib/extras";
 import { saveSettings } from "@/lib/db";
-import { tokens } from "@/lib/normalize";
+import { addDaysISO, todayISO } from "@/lib/dates";
+import { mealsOn } from "@/lib/plan";
+import { applyFilter, isFiltering, sortRecipes } from "@/lib/recipeFilter";
 import { rankRecipes, type RecipeMatch } from "@/lib/recipes";
 import { Segmented, Spinner } from "@/components/ui";
 import { CookbookForm, RecipeRow, bookColor } from "@/components/recipes";
+import RecipeFilters, { useRecipeFilter } from "@/components/RecipeFilters";
+import { dayName } from "@/components/PlanMeal";
+import { BookIcon } from "@/components/bookIcons";
 import DatabaseStep from "@/components/DatabaseStep";
 import Sheet from "@/components/Sheet";
 
 type View = "make" | "all";
+// Coming back from a recipe returns to the same tab.
+let lastView: View = "make";
 
 export default function RecipesPage() {
   const { householdId } = useAuth();
   const k = useKitchen();
-  const [view, setView] = useState<View>("make");
-  const [q, setQ] = useState("");
+  const [view, setView] = useState<View>(lastView);
+  const [filter, setFilter] = useRecipeFilter("all");
   const [sheet, setSheet] = useState<"book" | "staples" | null>(null);
   const [busy, setBusy] = useState(false);
   const { recipes, cookbooks, entries, ready } = k.extras;
@@ -28,24 +35,21 @@ export default function RecipesPage() {
   const ranked = useMemo(() => rankRecipes(recipes, k.view), [recipes, k.view]);
   const checked = useMemo(() => {
     const m = new Map(ranked.map((r) => [r.recipe.id, r]));
-    // Newest first; recipes with no ingredients still show here.
-    return [...recipes]
-      .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
-      .map((r): RecipeMatch => m.get(r.id) ?? { recipe: r, items: [], need: [], useSoon: [], ready: false, label: "No ingredients yet" });
+    // Recipes with no ingredients still show here.
+    return recipes.map((r): RecipeMatch => m.get(r.id) ?? { recipe: r, items: [], need: [], useSoon: [], ready: false, label: "No ingredients yet" });
   }, [recipes, ranked]);
 
-  const words = tokens(q);
-  const hits = (list: RecipeMatch[]) =>
-    words.length === 0
-      ? list
-      : list.filter((m) => {
-          const hay = tokens(`${m.recipe.title} ${m.recipe.ingredients.map((i) => i.name).join(" ")}`);
-          return words.every((w) => hay.some((h) => h.startsWith(w)));
-        });
+  const hits = useMemo(() => applyFilter(ranked, filter), [ranked, filter]);
+  const all = useMemo(() => sortRecipes(applyFilter(checked, filter), filter.sort), [checked, filter]);
+  const pinned = hits.filter((r) => r.recipe.pinned);
+  const rest = hits.filter((r) => !r.recipe.pinned);
+  const readyNow = rest.filter((r) => r.ready);
+  const almost = rest.filter((r) => !r.ready && r.need.length <= 3);
+  const more = rest.filter((r) => !r.ready && r.need.length > 3);
+  const nothing = <p className="text-center text-sm text-muted">{isFiltering(filter) ? "No recipes match. Try fewer filters." : "Your saved recipes have no ingredients yet."}</p>;
 
-  const readyNow = hits(ranked.filter((r) => r.ready));
-  const almost = hits(ranked.filter((r) => !r.ready && r.need.length <= 3));
-  const more = hits(ranked.filter((r) => !r.ready && r.need.length > 3));
+  const today = todayISO();
+  const next = mealsOn(Array.from({ length: 7 }, (_, i) => addDaysISO(today, i)), k.extras.meals, recipes).filter((x) => !x.meal.cooked_at);
 
   return (
     <div className="mx-auto max-w-[560px]">
@@ -84,8 +88,8 @@ export default function RecipesPage() {
                   const n = entries.filter((e) => e.cookbook_id === b.id).length;
                   const c = bookColor(b.color);
                   return (
-                    <Link key={b.id} href={`/recipes/cookbook/${b.id}`} className="flex h-[104px] w-[134px] flex-none flex-col justify-between rounded-[22px] p-3.5" style={{ background: c.tint, color: c.ink }}>
-                      <BookOpen size={22} strokeWidth={1.9} aria-hidden />
+                    <Link key={b.id} href={`/recipes/cookbook/${b.id}`} className="flex min-h-[118px] w-[134px] flex-none flex-col justify-between gap-2.5 rounded-[22px] p-3.5" style={{ background: c.tint, color: c.ink }}>
+                      <BookIcon icon={b.icon} size={26} />
                       <span className="flex flex-col">
                         <span className="d line-clamp-2 text-[15px] font-extrabold leading-tight">{b.name}</span>
                         <span className="text-xs font-semibold">
@@ -95,27 +99,31 @@ export default function RecipesPage() {
                     </Link>
                   );
                 })}
-                <button type="button" onClick={() => setSheet("book")} className="flex h-[104px] w-[134px] flex-none flex-col items-start justify-between rounded-[22px] border-2 border-dashed border-[#CBD5CC] p-3.5 text-left text-primary">
+                <button type="button" onClick={() => setSheet("book")} className="flex min-h-[118px] w-[134px] flex-none flex-col items-start justify-between gap-2.5 rounded-[22px] border-2 border-dashed border-[#CBD5CC] p-3.5 text-left text-primary">
                   <Plus size={22} strokeWidth={2.4} aria-hidden />
                   <span className="d text-[15px] font-extrabold leading-tight">New cookbook</span>
                 </button>
               </div>
             </section>
 
-            <label className="card flex h-[52px] items-center gap-2.5 !rounded-[18px] px-4 text-muted">
-              <Search size={20} strokeWidth={1.9} aria-hidden />
-              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search recipes or ingredients…" aria-label="Search recipes" autoComplete="off" className="min-w-0 flex-1 border-0 bg-transparent text-base text-ink outline-none placeholder:text-muted" />
-              {q && (
-                <button type="button" aria-label="Clear search" onClick={() => setQ("")} className="flex h-10 w-10 items-center justify-center rounded-xl bg-chip">
-                  <X size={18} aria-hidden />
-                </button>
-              )}
-            </label>
+            <Link href="/recipes/plan" className="card flex min-h-[64px] items-center gap-3 px-4 py-2.5">
+              <CalendarDays size={24} strokeWidth={1.9} className="flex-none text-primary" aria-hidden />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-base font-bold">Meal plan</span>
+                <span className="truncate text-[13px] text-muted">{next.length ? `${dayName(next[0].meal.planned_for)}: ${next[0].recipe.title}${next.length > 1 ? ` · ${next.length - 1} more` : ""}` : "Nothing planned for the next 7 days"}</span>
+              </span>
+              <ChevronRight size={20} className="flex-none text-muted" aria-hidden />
+            </Link>
+
+            <RecipeFilters filter={filter} onChange={setFilter} recipes={recipes} sorting={view === "all"} />
 
             <Segmented<View>
               label="Show"
               value={view}
-              onChange={setView}
+              onChange={(v) => {
+                lastView = v;
+                setView(v);
+              }}
               options={[
                 { value: "make", label: "What can I make?" },
                 { value: "all", label: `All recipes · ${recipes.length}` },
@@ -124,10 +132,11 @@ export default function RecipesPage() {
 
             {view === "make" ? (
               <>
+                <Group title="Pinned" list={pinned} />
                 <Group title="Ready to make" list={readyNow} />
                 <Group title="Almost there" list={almost} />
                 <Group title="Needs a shop" list={more} />
-                {readyNow.length + almost.length + more.length === 0 && <p className="text-center text-sm text-muted">{q ? `Nothing matches “${q}”.` : "Your saved recipes have no ingredients yet."}</p>}
+                {hits.length === 0 && nothing}
                 <button type="button" onClick={() => setSheet("staples")} className="btn-ghost h-12 gap-2 rounded-2xl text-[15px]">
                   <SlidersHorizontal size={18} aria-hidden />
                   Staples you always have · {k.view.staples.length}
@@ -135,10 +144,10 @@ export default function RecipesPage() {
               </>
             ) : (
               <section className="flex flex-col gap-2.5">
-                {hits(checked).map((m) => (
+                {all.map((m) => (
                   <RecipeRow key={m.recipe.id} match={m} />
                 ))}
-                {hits(checked).length === 0 && <p className="text-center text-sm text-muted">Nothing matches “{q}”.</p>}
+                {all.length === 0 && nothing}
               </section>
             )}
           </>
@@ -150,11 +159,11 @@ export default function RecipesPage() {
           <CookbookForm
             busy={busy}
             cta="Create cookbook"
-            onSave={async (name, color) => {
+            onSave={async (name, color, icon) => {
               if (!householdId) return;
               setBusy(true);
               try {
-                await createCookbook(householdId, name, color);
+                await createCookbook(householdId, name, color, icon);
                 await k.reload();
                 setSheet(null);
               } catch {

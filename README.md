@@ -11,6 +11,11 @@ A kitchen and home inventory app for you and your wife, installed straight to yo
 - **Meat usage analytics**: pick 1, 3, 9, or 12 months and see average pounds-per-week consumed, per meat type, based on real removal history.
 - **Recipe box**: paste a link and Splooshly saves the ingredients, the steps and the original link. Group recipes into your own cookbooks, paste text, or write one yourself.
 - **What can I make?**: saved recipes ranked by what's in the kitchen, with what's missing one tap from the shopping list. Recipes that use food expiring this week come first.
+- **Servings and measures**: change how many a recipe is for and every amount follows, rounded to amounts you can measure. Switch any recipe to US or metric, oven temperatures and pan sizes included.
+- **Meal plan**: put recipes on a day for any number of people. **Shop for the week** makes one list for every meal, minus what's in the kitchen.
+- **Cook mode**: one big step at a time, timers from the recipe, and a screen that stays on.
+- **I cooked this**: asks whether you used everything, lets you adjust, then takes it out of the kitchen. Undo puts it all back.
+- **Find a recipe**: search or filter by ingredient, tag and time, sort, pin and rate. Cookbooks have their own colors and icons.
 - **Receipt import**: take a photo or choose a screenshot. The text is read on the phone itself, you check the items, and they go into the kitchen and off the list.
 - **Send to Kroger** (optional): fills your Kroger cart from the shopping list. You check out with Kroger.
 - **Search**: a global search tab, plus a live search box at the top of every category.
@@ -39,7 +44,8 @@ Run the math tests with `npm test`.
 ## Recipes, cookbooks, receipts and Kroger (Dec 2026)
 
 1. In Supabase › SQL Editor, run all of `supabase/migrations/2026-12-27_recipes_receipts_kroger.sql`. It only adds tables and columns, and it's safe to run twice. Until it's run, the new screens show a "One database step first" note and the rest of the app works as before.
-2. To undo it, run `2026-12-27_recipes_receipts_kroger_UNDO.sql`. That deletes saved recipes and cookbooks, but no kitchen items.
+2. Then run `2026-12-28_meals_pins_ratings_tags.sql` the same way. It switches on the meal plan, pins, ratings, tags and cookbook icons, and has its own `_UNDO.sql`.
+3. To undo the first one, run `2026-12-27_recipes_receipts_kroger_UNDO.sql`. That deletes saved recipes and cookbooks, but no kitchen items.
 
 None of this uses a paid service. Recipe links are read from the recipe data that sites publish (`src/lib/recipeImport.ts`). Receipts are read on the phone with [Tesseract](https://github.com/naptha/tesseract.js), whose files are copied into `public/ocr` at build time.
 
