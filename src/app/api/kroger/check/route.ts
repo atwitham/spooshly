@@ -4,14 +4,14 @@ import { findProducts, findStores, krogerConfigured } from "@/lib/server/kroger"
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Result = { stores: boolean; products: boolean; prices: boolean; pictures: boolean; pricesWithoutStore?: boolean; storesWithPrices?: string };
+type Result = { stores: boolean; products: boolean; prices: boolean; pictures: boolean; pricesWithoutStore?: boolean; storesWithPrices?: string; storesByLocation?: boolean };
 let last: { at: number; result: Promise<Result> } | null = null;
 
 async function run(): Promise<Result> {
-  // Kroger's own head office ZIP and a plain word: nothing from anyone's kitchen.
+  // Kroger's own head office, by ZIP and by map, and a plain word: nothing from anyone's kitchen.
   const stores = await findStores("45202");
   const priced = (list: Awaited<ReturnType<typeof findProducts>>) => !!list?.some((p) => p.price !== null);
-  const [noStore, ...lists] = await Promise.all([findProducts("milk"), ...(stores ?? []).map((s) => findProducts("milk", s.id))]);
+  const [near, noStore, ...lists] = await Promise.all([findStores({ lat: 39.1, lon: -84.51 }), findProducts("milk"), ...(stores ?? []).map((s) => findProducts("milk", s.id))]);
   const products = lists[0] ?? noStore;
   return {
     stores: !!stores?.length,
@@ -20,6 +20,7 @@ async function run(): Promise<Result> {
     pictures: !!products?.some((p) => p.image_url),
     pricesWithoutStore: priced(noStore),
     storesWithPrices: `${lists.filter(priced).length} of ${lists.length}`,
+    storesByLocation: !!near?.length,
   };
 }
 

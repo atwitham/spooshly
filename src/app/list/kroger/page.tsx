@@ -1,11 +1,12 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ExternalLink, MapPin, Search } from "lucide-react";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { api } from "@/lib/api";
 import { type KrogerPick, krogerKey, useKrogerPicks } from "@/lib/krogerPicks";
+import { type KrogerStore, findStoresBy, findStoresHere, locationAllowed, storeLabel } from "@/lib/nearestStore";
 import type { ShoppingListItem } from "@/lib/types";
 import { unitPrice } from "@/lib/unitPrice";
 import { FullScreen, Segmented, Spinner } from "@/components/ui";
@@ -79,6 +80,23 @@ function KrogerSend() {
   }, []);
 
   const active = k.ready && k.extras.ready && status?.configured && status.connected && sent === null;
+
+  // The store can't be saved, but a phone that already allows its location can find it again.
+  const { suggestStore } = kept;
+  const wantsStore = !!active && items.length > 0 && !kept.store;
+  const [finding, setFinding] = useState(false);
+  const looked = useRef(false);
+  useEffect(() => {
+    if (!wantsStore || looked.current) return;
+    looked.current = true;
+    (async () => {
+      if (!(await locationAllowed())) return;
+      setFinding(true);
+      const r = await findStoresHere();
+      if (r.ok && r.stores[0]) suggestStore(storeLabel(r.stores[0]));
+      setFinding(false);
+    })();
+  }, [wantsStore, suggestStore]);
   const header = (
     <header className="flex items-center justify-between px-4 pb-2 pt-3.5">
       <button type="button" onClick={() => router.replace("/list")} className="btn-ghost h-11 px-3.5 text-[15px]">
@@ -153,7 +171,7 @@ function KrogerSend() {
                   {kept.store.name} · <span className="font-bold text-primary">Change</span>
                 </span>
               ) : (
-                <span className="font-bold text-primary">Choose your store to see its items and prices</span>
+                <span className="font-bold text-primary">{finding ? "Finding your nearest store…" : "Choose your store to see its items and prices"}</span>
               )}
             </button>
             {unpicked.length > 0 && <p className="m-0 text-sm leading-snug text-muted">Choose the Kroger item for each thing. Splooshly forgets your picks when you close it, because Kroger asks apps not to keep them.</p>}
@@ -213,9 +231,10 @@ function KrogerSend() {
           </>
         )}
       </div>
-      {picking && <PickSheet item={picking} store={kept.store?.id ?? ""} onPick={(p) => kept.pick(picking.item_name, p)} onStore={() => askStore(picking)} onClose={closePicker} />}
+      {picking && <PickSheet item={picking} store={kept.store} onPick={(p) => kept.pick(picking.item_name, p)} onStore={() => askStore(picking)} onClose={closePicker} />}
       {store && (
         <StoreSheet
+          chosen={!!kept.store}
           onChoose={(s) => {
             kept.chooseStore(s);
             if (next) setPicking(next);
@@ -236,7 +255,8 @@ function KrogerSend() {
   );
 }
 
-function PickSheet({ item, store, onPick, onStore, onClose }: { item: ShoppingListItem; store: string; onPick: (p: KrogerPick) => void; onStore: () => void; onClose: () => void }) {
+function PickSheet({ item, store, onPick, onStore, onClose }: { item: ShoppingListItem; store: { id: string; name: string } | null; onPick: (p: KrogerPick) => void; onStore: () => void; onClose: () => void }) {
+  const storeId = store?.id ?? "";
   const [q, setQ] = useState(item.item_name);
   const [list, setList] = useState<Pick[] | null>(null);
   const [order, setOrder] = useState<"match" | "price">("match");
@@ -247,14 +267,14 @@ function PickSheet({ item, store, onPick, onStore, onClose }: { item: ShoppingLi
     async (term: string) => {
       setList(null);
       setErr(null);
-      const r = await api<{ products: Pick[] }>(`/api/kroger/products?${new URLSearchParams({ term, location: store })}`);
+      const r = await api<{ products: Pick[] }>(`/api/kroger/products?${new URLSearchParams({ term, location: storeId })}`);
       if (r.ok) setList(r.data.products);
       else {
         setList([]);
         setErr(r.error);
       }
     },
-    [store]
+    [storeId]
   );
   useEffect(() => {
     search(item.item_name);
@@ -277,6 +297,14 @@ function PickSheet({ item, store, onPick, onStore, onClose }: { item: ShoppingLi
         <button type="button" onClick={onStore} className="mb-3 flex min-h-[44px] w-full items-center gap-2 rounded-2xl bg-primary-tint px-4 py-2 text-left text-sm font-bold text-primary">
           <MapPin size={17} className="flex-none" aria-hidden />
           Choose your store to see prices
+        </button>
+      )}
+      {store && (
+        <button type="button" onClick={onStore} className="mb-2 flex min-h-[44px] w-full items-center gap-2 text-left text-sm font-semibold text-muted">
+          <MapPin size={17} className="flex-none text-primary" aria-hidden />
+          <span>
+            Prices at {store.name} · <span className="font-bold text-primary">Change</span>
+          </span>
         </button>
       )}
       {priced && (
@@ -346,30 +374,67 @@ function PickSheet({ item, store, onPick, onStore, onClose }: { item: ShoppingLi
   );
 }
 
-function StoreSheet({ onChoose, onSkip, onClose }: { onChoose: (s: { id: string; name: string }) => void; onSkip?: () => void; onClose: () => void }) {
+function StoreSheet({ chosen, onChoose, onSkip, onClose }: { chosen: boolean; onChoose: (s: { id: string; name: string }) => void; onSkip?: () => void; onClose: () => void }) {
   const [zip, setZip] = useState("");
-  const [list, setList] = useState<{ id: string; name: string; address: string }[] | null>(null);
+  const [list, setList] = useState<KrogerStore[] | null>(null);
+  const [looking, setLooking] = useState<"here" | "zip" | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const choose = (s: KrogerStore) => {
+    onChoose(storeLabel(s));
+    onClose();
+  };
+  async function look(where: "here" | "zip", code = zip) {
+    if (looking) return;
+    setLooking(where);
+    setErr(null);
+    setList(null);
+    const r = where === "here" ? await findStoresHere() : await findStoresBy({ zip: code });
+    setLooking(null);
+    if (!r.ok) setErr(r.error);
+    // The nearest store goes straight in. Someone changing stores gets the list.
+    else if (where === "here" && !chosen && r.stores[0]) choose(r.stores[0]);
+    else setList(r.stores);
+  }
   return (
     <Sheet title="Your Kroger store" onClose={onClose}>
-      <p className="m-0 mb-3 text-sm leading-snug text-muted">Prices are different at each store, so choose yours first. Splooshly forgets it when you close the app, because Kroger asks apps not to keep it.</p>
+      <p className="m-0 mb-3 text-sm leading-snug text-muted">Kroger’s prices come from one store, for delivery too. Splooshly forgets it when you close the app, because Kroger asks apps not to keep it.</p>
+      <button type="button" onClick={() => look("here")} disabled={looking !== null} className="btn-primary mb-3 h-12 w-full gap-2 text-[15px]">
+        <MapPin size={18} aria-hidden />
+        {looking === "here" ? "Looking nearby…" : "Use my location"}
+      </button>
       <form
         className="mb-3 flex gap-2"
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault();
-          setErr(null);
-          const r = await api<{ locations: { id: string; name: string; address: string }[] }>(`/api/kroger/locations?zip=${encodeURIComponent(zip)}`);
-          if (r.ok) setList(r.data.locations);
-          else setErr(r.error);
+          look("zip");
         }}
       >
-        <input inputMode="numeric" autoComplete="postal-code" aria-label="ZIP code" placeholder="ZIP code" maxLength={5} className="fld !h-12" value={zip} onChange={(e) => setZip(e.target.value.replace(/\D/g, ""))} />
-        <button type="submit" className="btn-primary h-12 flex-none px-5">
+        <input
+          inputMode="numeric"
+          name="postal-code"
+          autoComplete="postal-code"
+          aria-label="ZIP code"
+          placeholder="Or a ZIP code"
+          className="fld !h-12"
+          value={zip}
+          onChange={(e) => {
+            // The phone can fill in a longer ZIP. All five digits are enough to look.
+            const z = e.target.value.replace(/\D/g, "").slice(0, 5);
+            setZip(z);
+            if (z.length === 5 && z !== zip) look("zip", z);
+          }}
+        />
+        <button type="submit" disabled={looking !== null} className="btn-ghost h-12 flex-none px-5">
           Find
         </button>
       </form>
-      {err && <p className="text-sm font-semibold text-danger-ink">{err}</p>}
-      {list?.length === 0 && <p className="py-4 text-center text-sm text-muted">No stores near that ZIP code.</p>}
+      {looking === "zip" && <p className="py-4 text-center text-sm text-muted">Looking for stores…</p>}
+      {err && (
+        <p role="alert" className="text-sm font-semibold text-danger-ink">
+          {err}
+        </p>
+      )}
+      {list?.length === 0 && <p className="py-4 text-center text-sm text-muted">No Kroger stores nearby. Try another ZIP code.</p>}
       {list && list.length > 0 && (
         <div className="card overflow-hidden py-1">
           {list.map((s) => (
@@ -377,10 +442,7 @@ function StoreSheet({ onChoose, onSkip, onClose }: { onChoose: (s: { id: string;
               key={s.id}
               type="button"
               className="flex min-h-[58px] w-full flex-col justify-center border-t border-divider px-4 py-2 text-left first:border-t-0"
-              onClick={() => {
-                onChoose({ id: s.id, name: s.address || s.name });
-                onClose();
-              }}
+              onClick={() => choose(s)}
             >
               <span className="text-[15px] font-bold">{s.name}</span>
               <span className="text-[13px] text-muted">{s.address}</span>

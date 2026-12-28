@@ -150,15 +150,26 @@ interface KLocation {
   name?: string;
   departments?: { name?: string }[];
   address?: { addressLine1?: string; city?: string };
+  geolocation?: { latitude?: number; longitude?: number };
+  chain?: string;
 }
 
-/** Kroger stores near a ZIP code. Null when Kroger doesn't answer. */
-export async function findStores(zip: string) {
-  const data = await krogerGet<{ data?: KLocation[] }>("/v1/locations", { "filter.zipCode.near": zip, "filter.limit": "24" });
+/** Kroger stores near a ZIP code or a point, nearest first for a point. Null when Kroger doesn't answer. */
+export async function findStores(from: string | { lat: number; lon: number }) {
+  const near = typeof from === "string" ? null : from;
+  const start: Record<string, string> = near ? { "filter.latLong.near": `${near.lat},${near.lon}`, "filter.radiusInMiles": "25" } : { "filter.zipCode.near": from as string };
+  const data = await krogerGet<{ data?: KLocation[] }>("/v1/locations", { ...start, "filter.limit": "24" });
   if (!data) return null;
-  return (data.data ?? [])
-    // Kroger's list includes warehouses. They have no departments, and no prices.
-    .filter((l) => l.locationId && l.departments?.length)
+  // Close enough to put nearby stores in order.
+  const far = (l: KLocation) =>
+    near && l.geolocation?.latitude !== undefined && l.geolocation.longitude !== undefined
+      ? Math.hypot(l.geolocation.latitude - near.lat, (l.geolocation.longitude - near.lon) * Math.cos((near.lat * Math.PI) / 180))
+      : Infinity;
+  const stores = (data.data ?? [])
+    // Kroger's list includes warehouses and Shell fuel stations. Warehouses have no departments, and neither has grocery prices.
+    .filter((l) => l.locationId && l.departments?.length && !/^shell/i.test(l.chain ?? ""));
+  if (near) stores.sort((a, b) => (far(a) === far(b) ? 0 : far(a) - far(b)));
+  return stores
     .slice(0, 8)
     .map((l) => ({ id: l.locationId!, name: l.name ?? "Kroger", address: [l.address?.addressLine1, l.address?.city].filter(Boolean).join(", ") }));
 }
