@@ -1,6 +1,6 @@
 /**
- * Reads and writes for the recipe box, cookbooks, remembered matches and
- * Kroger picks (supabase/migrations/2026-12-27_recipes_receipts_kroger.sql).
+ * Reads and writes for the recipe box, cookbooks and remembered
+ * matches (supabase/migrations/2026-12-27_recipes_receipts_kroger.sql).
  *
  * Until that script has been run, loadExtras() reports ready: false and the
  * rest of the app keeps working exactly as before.
@@ -10,18 +10,7 @@ import { fetchAll } from "./db";
 import type { ImportedRecipe } from "./recipeImport";
 import { type MatchSource, type NameMatch, matchKey } from "./match";
 import type { Cookbook, CookbookEntry, PlannedMeal, Recipe } from "./recipes";
-import { normalizedKey } from "./normalize";
 import type { ShoppingListItem } from "./types";
-
-export interface KrogerItem {
-  id: string;
-  household_id: string;
-  item_key: string;
-  upc: string;
-  description: string;
-  size: string | null;
-  image_url: string | null;
-}
 
 export interface Extras {
   /** False until the database step has been run. */
@@ -30,12 +19,11 @@ export interface Extras {
   cookbooks: Cookbook[];
   entries: CookbookEntry[];
   matches: NameMatch[];
-  krogerItems: KrogerItem[];
   /** Meal plan, pins, ratings and tags: false until the Dec 28 database step. */
   planReady: boolean;
   meals: PlannedMeal[];
 }
-export const emptyExtras: Extras = { planReady: false, meals: [], ready: false, recipes: [], cookbooks: [], entries: [], matches: [], krogerItems: [] };
+export const emptyExtras: Extras = { planReady: false, meals: [], ready: false, recipes: [], cookbooks: [], entries: [], matches: [] };
 
 const missingTable = (e: unknown) => {
   const x = e as { code?: string; message?: string };
@@ -53,12 +41,11 @@ async function loadMeals(householdId: string): Promise<PlannedMeal[] | null> {
 
 export async function loadExtras(householdId: string): Promise<Extras> {
   try {
-    const [recipes, cookbooks, entries, matches, krogerItems, meals] = await Promise.all([
+    const [recipes, cookbooks, entries, matches, meals] = await Promise.all([
       fetchAll<Recipe>("recipes", householdId),
       fetchAll<Cookbook>("cookbooks", householdId),
       fetchAll<CookbookEntry>("cookbook_recipes", householdId, "created_at", "recipe_id"),
       fetchAll<NameMatch>("name_matches", householdId, "updated_at"),
-      fetchAll<KrogerItem>("kroger_items", householdId, "updated_at"),
       loadMeals(householdId),
     ]);
     return {
@@ -67,7 +54,6 @@ export async function loadExtras(householdId: string): Promise<Extras> {
       cookbooks,
       entries,
       matches,
-      krogerItems,
       planReady: meals !== null,
       meals: meals ?? [],
     };
@@ -225,22 +211,8 @@ export async function moveMatches(toProduct: string, fromProduct: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Kroger picks
+// Shopping list
 // ---------------------------------------------------------------------------
-export const krogerKey = (itemName: string) => normalizedKey(itemName);
-
-export async function saveKrogerItem(householdId: string, itemName: string, pick: Pick<KrogerItem, "upc" | "description" | "size" | "image_url">) {
-  const { error } = await supabase
-    .from("kroger_items")
-    .upsert({ household_id: householdId, item_key: krogerKey(itemName), ...pick, updated_at: new Date().toISOString() }, { onConflict: "household_id,item_key" });
-  if (error) throw error;
-}
-
-export async function markSentToKroger(ids: string[]) {
-  const { error } = await supabase.from("shopping_list").update({ kroger_sent_at: new Date().toISOString() }).in("id", ids);
-  if (error) throw error;
-}
-
 /** Takes rows off the shopping list; the returned function puts them back. */
 export async function takeOffList(rows: ShoppingListItem[]): Promise<() => Promise<void>> {
   if (rows.length) {

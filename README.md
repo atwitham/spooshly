@@ -57,7 +57,7 @@ The button on the shopping list appears once these are set:
 2. In Vercel › Settings › Environment Variables, add `KROGER_CLIENT_ID` and `KROGER_CLIENT_SECRET`, then redeploy.
 3. On each phone, tap **Send to Kroger** and sign in to Kroger once.
 
-Kroger's public API can add to a cart, but it can't read the cart or place an order.
+Kroger's public API can add to a cart, but it can't read the cart or place an order. Kroger's [acceptable-use rules](https://developer.kroger.com/documentation/public/getting-started/acceptable-use) don't allow storing product picks, cart contents or a shopper's location, so those stay on the phone and are gone when the app is closed (`src/lib/krogerPicks.ts`). The `kroger_items` table and the `kroger_*` columns from the December script are unused.
 
 ## Cost
 

@@ -136,8 +136,6 @@ export interface ShoppingListItem {
   quantity_text: string | null;
   source: "manual" | "suggested" | "recipe";
   checked: boolean;
-  /** When it was last sent to the Kroger cart. */
-  kroger_sent_at?: string | null;
   added_by: string | null;
   created_at: string;
 }
@@ -166,8 +164,6 @@ export interface HouseholdSettings {
   freezer_capacity_g?: number | null;
   /** Foods recipes can assume you have. null = the standard list. */
   staples?: string[] | null;
-  kroger_location_id?: string | null;
-  kroger_location_name?: string | null;
 }
 
 export const DEFAULT_SETTINGS: Omit<HouseholdSettings, "household_id"> = {
