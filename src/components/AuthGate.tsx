@@ -49,14 +49,16 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   const isLoginPage = pathname === "/login";
   // Opened from a "reset your password" email: works signed in or not.
   const isResetPage = pathname === "/reset-password";
+  // Anyone may read this one.
+  const isOpenPage = isResetPage || pathname === "/privacy";
 
   useEffect(() => {
-    if (loading || isResetPage) return;
+    if (loading || isOpenPage) return;
     if (!user && !isLoginPage) router.replace("/login");
     if (user && isLoginPage) router.replace("/");
-  }, [user, loading, isLoginPage, isResetPage, router]);
+  }, [user, loading, isLoginPage, isOpenPage, router]);
 
-  if (isResetPage) return <>{children}</>;
+  if (isOpenPage) return <>{children}</>;
 
   const loadingScreen = <div className="flex h-[100dvh] items-center justify-center text-primary">Loading…</div>;
   if (loading) return loadingScreen;
