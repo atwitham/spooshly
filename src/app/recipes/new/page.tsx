@@ -61,7 +61,7 @@ function NewRecipe() {
         onCancel={() => setDraft(null)}
         onSave={async ({ recipe, cookbookIds }) => {
           if (!householdId) return;
-          const id = await createRecipe(householdId, recipe, cookbookIds, user?.id ?? null);
+          const id = await createRecipe(householdId, recipe, cookbookIds, user?.id ?? null, k.extras.planReady);
           await k.reload();
           k.toast("Recipe saved");
           router.replace(`/recipes/${id}`);

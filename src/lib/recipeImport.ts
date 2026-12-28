@@ -13,6 +13,8 @@ export interface ImportedRecipe {
   total_minutes: number | null;
   ingredients: Ingredient[];
   steps: string[];
+  /** Kind of dish, cuisine and diet, when the page says. */
+  tags: string[];
 }
 
 const ENTITIES: Record<string, string> = {
@@ -135,6 +137,22 @@ function servingsFrom(v: unknown): string | null {
   return best.replace(/^(?:serves|servings?|yields?|makes)\s*:?\s*/i, (m) => (/^makes/i.test(m) ? "Makes " : "")).slice(0, 60) || null;
 }
 
+/** Words worth keeping out of the long keyword lists sites publish. */
+const USEFUL_TAGS =
+  /^(?:breakfast|brunch|lunch|dinner|dessert|snacks?|appetizers?|side dish(?:es)?|soups?|salads?|sandwich(?:es)?|pasta|pizza|bread|baking|drinks?|sauces?|vegetarian|vegan|gluten[- ]free|dairy[- ]free|nut[- ]free|low[- ]carb|keto|paleo|whole30|high[- ]protein|slow cooker|crock ?pot|instant pot|pressure cooker|air fryer|sheet pan|one[- ]pot|one[- ]pan|grill(?:ed|ing)?|no[- ]bake|make[- ]ahead|freezer[- ]friendly|meal prep|kid[- ]friendly|weeknight|comfort food|holiday|thanksgiving|christmas|chicken|beef|pork|turkey|seafood|fish|shrimp|tofu)$/i;
+
+export function cleanTag(s: string): string {
+  const t = s.replace(/\s+/g, " ").replace(/^#/, "").trim().toLowerCase().slice(0, 28).trim();
+  return t ? t[0].toUpperCase() + t.slice(1) : "";
+}
+
+function tagsFrom(r: Json): string[] {
+  const words = (v: unknown) => asArray(v).flatMap((x) => oneLine(x).split(/\s*[,;|]\s*/)).filter(Boolean);
+  const short = (s: string) => s.length <= 24 && s.split(" ").length <= 3 && !/recipe|^(?:main|food|other|n\/a|none|all)$/i.test(s);
+  const all = [...words(r.recipeCategory).filter(short), ...words(r.recipeCuisine).filter(short), ...words(r.keywords).filter((k) => USEFUL_TAGS.test(k))];
+  return Array.from(new Set(all.map(cleanTag).filter(Boolean))).slice(0, 6);
+}
+
 const metaTag = (html: string, prop: string) => {
   const re = new RegExp(`<meta\\b[^>]*(?:property|name)=["']${prop}["'][^>]*>`, "i");
   const tag = html.match(re)?.[0];
@@ -170,6 +188,7 @@ export function recipeFromHtml(html: string, url: string | null): ImportedRecipe
       total_minutes: minutesFromIso(best.totalTime) ?? (parts.length ? parts.reduce((a, b) => a + b, 0) : null),
       ingredients: fromPage?.ingredients ?? parseIngredientList(rawIngredients),
       steps: stepsFrom(best.recipeInstructions),
+      tags: tagsFrom(best),
     };
   }
 
@@ -185,6 +204,7 @@ export function recipeFromHtml(html: string, url: string | null): ImportedRecipe
       total_minutes: null,
       ingredients: parseIngredientList(ing),
       steps: instr,
+      tags: [],
     };
   }
   return recipeFromHeadings(page, url);
@@ -238,6 +258,7 @@ function recipeFromHeadings(page: string, url: string | null): ImportedRecipe | 
     total_minutes: null,
     ingredients: parseIngredientList(ing),
     steps,
+    tags: [],
   };
 }
 
@@ -278,5 +299,5 @@ export function recipeFromText(text: string): ImportedRecipe | null {
   }
   const ingredients = parseIngredientList(ing);
   if (ingredients.length === 0) return null;
-  return { title: title || "Untitled recipe", source_url: null, image_url: null, servings, total_minutes: minutes, ingredients, steps: steps.filter(Boolean) };
+  return { title: title || "Untitled recipe", source_url: null, image_url: null, servings, total_minutes: minutes, ingredients, steps: steps.filter(Boolean), tags: [] };
 }
