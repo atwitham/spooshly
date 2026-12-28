@@ -270,11 +270,11 @@ export function ServingsStepper({ y, times, onChange }: { y: Yield; times: numbe
 }
 
 /** Tap a star to rate, tap it again to clear. */
-export function Stars({ value, disabled, onRate }: { value: number | null | undefined; disabled?: boolean; onRate: (n: number | null) => void }) {
+export function Stars({ value, onRate }: { value: number | null | undefined; onRate: (n: number | null) => void }) {
   return (
     <div role="group" aria-label="Your rating" className="-ml-2 flex">
       {[1, 2, 3, 4, 5].map((n) => (
-        <button key={n} type="button" disabled={disabled} aria-label={`${n} star${n === 1 ? "" : "s"}`} aria-pressed={value === n} onClick={() => onRate(value === n ? null : n)} className="flex h-11 w-10 items-center justify-center">
+        <button key={n} type="button" aria-label={`${n} star${n === 1 ? "" : "s"}`} aria-pressed={value === n} onClick={() => onRate(value === n ? null : n)} className="flex h-11 w-10 items-center justify-center">
           <Star size={26} strokeWidth={1.8} aria-hidden className={n <= (value ?? 0) ? "fill-[#F5A524] text-[#F5A524]" : "text-[#A9B5AC]"} />
         </button>
       ))}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { CalendarPlus, Check, ChefHat, Clock, ExternalLink, Pencil, Pin, Plus, ShoppingCart, Tag, Trash2, Users } from "lucide-react";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { deleteRecipe, forgetMatch, markRecipe, saveMatches, setRecipeCookbooks } from "@/lib/extras";
@@ -43,6 +43,10 @@ export default function RecipePage() {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  // Pin and stars show at once and save one after another, so a quick second tap is never lost.
+  const [marks, setMarks] = useState<Partial<Pick<Recipe, "pinned" | "rating">>>({});
+  const saves = useRef<Promise<unknown>>(Promise.resolve());
+
   const recipe = k.extras.recipes.find((r) => r.id === id);
   const times = picked ?? k.extras.meals.find((x) => x.id === mealId && x.recipe_id === id)?.times ?? 1;
   const m = useMemo(() => (recipe ? checkRecipe(recipe, k.view, times) : null), [recipe, k.view, times]);
@@ -63,12 +67,21 @@ export default function RecipePage() {
   const y = readYield(recipe.servings);
   const planReady = k.extras.planReady;
   const tags = recipe.tags ?? [];
-  const mark = (change: Partial<Pick<Recipe, "pinned" | "rating" | "tags">>, said?: string) =>
-    run(async () => {
-      await markRecipe(id, change);
-      await k.reload();
-      if (said) k.toast(said);
+  const pinned = marks.pinned ?? !!recipe.pinned;
+  const rating = marks.rating !== undefined ? marks.rating : recipe.rating;
+  const mark = (change: Partial<Pick<Recipe, "pinned" | "rating">>, said?: string) => {
+    setMarks((x) => ({ ...x, ...change }));
+    saves.current = saves.current.then(async () => {
+      try {
+        await markRecipe(id, change);
+        await k.reload();
+        if (said) k.toast(said);
+      } catch {
+        setMarks({});
+        k.toast("That didn’t save. Try again.");
+      }
     });
+  };
 
   const run = async (f: () => Promise<unknown>) => {
     setBusy(true);
@@ -92,13 +105,12 @@ export default function RecipePage() {
           {planReady && (
             <button
               type="button"
-              disabled={busy}
-              aria-pressed={!!recipe.pinned}
-              aria-label={recipe.pinned ? "Unpin recipe" : "Pin recipe"}
-              onClick={() => mark({ pinned: !recipe.pinned }, recipe.pinned ? "Unpinned" : "Pinned to the top")}
-              className={`flex h-11 w-11 items-center justify-center rounded-[14px] shadow-soft ${recipe.pinned ? "bg-primary text-white" : "bg-surface"}`}
+              aria-pressed={pinned}
+              aria-label={pinned ? "Unpin recipe" : "Pin recipe"}
+              onClick={() => mark({ pinned: !pinned }, pinned ? "Unpinned" : "Pinned to the top")}
+              className={`flex h-11 w-11 items-center justify-center rounded-[14px] shadow-soft ${pinned ? "bg-primary text-white" : "bg-surface"}`}
             >
-              <Pin size={19} className={recipe.pinned ? "fill-current" : ""} aria-hidden />
+              <Pin size={19} className={pinned ? "fill-current" : ""} aria-hidden />
             </button>
           )}
           <Link href={`/recipes/${id}/edit`} aria-label="Edit recipe" className="card flex h-11 w-11 items-center justify-center !rounded-[14px]">
@@ -125,7 +137,7 @@ export default function RecipePage() {
               </span>
             )}
           </div>
-          {planReady && <Stars value={recipe.rating} disabled={busy} onRate={(n) => mark({ rating: n })} />}
+          {planReady && <Stars value={rating} onRate={(n) => mark({ rating: n })} />}
           {isWebLink(recipe.source_url) && (
             <a href={recipe.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[32px] items-center gap-1.5 self-start text-sm font-bold text-primary">
               Original recipe on {host(recipe.source_url)}
@@ -274,7 +286,7 @@ export default function RecipePage() {
       {booksOpen && <BooksSheet householdId={recipe.household_id} recipeId={id} current={bookIds} onClose={() => setBooksOpen(false)} />}
       {sheet === "plan" && <PlanSheet recipe={recipe} times={times} onClose={() => setSheet(null)} />}
       {sheet === "cooked" && <CookedSheet recipe={recipe} times={times} mealId={mealId} onClose={() => setSheet(null)} />}
-      {sheet === "tags" && <TagsSheet current={tags} busy={busy} onClose={() => setSheet(null)} onSave={(t) => mark({ tags: t }).then(() => setSheet(null))} />}
+      {sheet === "tags" && <TagsSheet current={tags} busy={busy} onClose={() => setSheet(null)} onSave={(t) => run(async () => { await markRecipe(id, { tags: t }); await k.reload(); }).then(() => setSheet(null))} />}
     </div>
   );
 }

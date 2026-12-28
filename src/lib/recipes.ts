@@ -86,6 +86,7 @@ export interface KitchenView {
 }
 
 export const USE_SOON_DAYS = 7;
+const COUNTED = new Set(["head", "can", "jar", "bunch"]);
 
 function isStaple(name: string, staples: string[]) {
   const a = coreTokens(name);
@@ -125,6 +126,8 @@ export function ingredientStatus(ing: Ingredient, v: KitchenView): IngredientSta
     }
     if (m.product.unit_kind === "count" && comparable.length > 0) {
       const n = comparable.reduce((s, p) => s + Number(p.quantity), 0);
+      // Heads and cans are counted one by one, so 1 on hand doesn't cover 2. A little short is fine.
+      if (ing.qty && ing.unit && COUNTED.has(ing.unit) && n < ing.qty * 0.75) return { ...base, status: "low", detail: `Only ${fmtNum(n)} on hand`, useSoon, shortBy: ing.qty - n };
       return { ...base, status: "have", detail: `${fmtNum(n)} on hand`, useSoon };
     }
     return { ...base, status: "have", detail: `${good.length} package${good.length === 1 ? "" : "s"} on hand`, useSoon };
