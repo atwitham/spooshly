@@ -131,13 +131,16 @@ export async function findProducts(term: string, location = "") {
     .map((p) => {
       const img = p.images?.find((i) => i.perspective === "front") ?? p.images?.[0];
       const url = (img?.sizes?.find((s) => s.size === "small") ?? img?.sizes?.[0])?.url ?? null;
-      const price = p.items?.[0]?.price;
+      // Kroger sends prices only when the search names a store, and 0 for "no sale".
+      const { regular = 0, promo = 0 } = p.items?.[0]?.price ?? {};
+      const sale = promo > 0 && (!regular || promo < regular);
       return {
         upc: p.upc!,
         description: p.description!,
         size: p.items?.[0]?.size ?? null,
         image_url: url?.startsWith("https://") ? url : null,
-        price: (price?.promo && price.promo > 0 ? price.promo : price?.regular) ?? null,
+        price: (sale ? promo : regular) || null,
+        was: sale && regular ? regular : null,
       };
     });
 }
