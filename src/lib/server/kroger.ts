@@ -112,3 +112,47 @@ export async function addToCart(access: string, items: { upc: string; quantity: 
   });
   return res.status;
 }
+
+interface KProduct {
+  upc?: string;
+  description?: string;
+  images?: { perspective?: string; sizes?: { size?: string; url?: string }[] }[];
+  items?: { size?: string; price?: { regular?: number; promo?: number } }[];
+}
+
+/** Products for a search, in the shape the app shows. Null when Kroger doesn't answer. */
+export async function findProducts(term: string, location = "") {
+  const params: Record<string, string> = { "filter.term": term, "filter.limit": "12" };
+  if (/^[A-Za-z0-9]{8}$/.test(location)) params["filter.locationId"] = location;
+  const data = await krogerGet<{ data?: KProduct[] }>("/v1/products", params);
+  if (!data) return null;
+  return (data.data ?? [])
+    .filter((p) => p.upc && p.description)
+    .map((p) => {
+      const img = p.images?.find((i) => i.perspective === "front") ?? p.images?.[0];
+      const url = (img?.sizes?.find((s) => s.size === "small") ?? img?.sizes?.[0])?.url ?? null;
+      const price = p.items?.[0]?.price;
+      return {
+        upc: p.upc!,
+        description: p.description!,
+        size: p.items?.[0]?.size ?? null,
+        image_url: url?.startsWith("https://") ? url : null,
+        price: (price?.promo && price.promo > 0 ? price.promo : price?.regular) ?? null,
+      };
+    });
+}
+
+interface KLocation {
+  locationId?: string;
+  name?: string;
+  address?: { addressLine1?: string; city?: string };
+}
+
+/** Kroger stores near a ZIP code. Null when Kroger doesn't answer. */
+export async function findStores(zip: string) {
+  const data = await krogerGet<{ data?: KLocation[] }>("/v1/locations", { "filter.zipCode.near": zip, "filter.limit": "8" });
+  if (!data) return null;
+  return (data.data ?? [])
+    .filter((l) => l.locationId)
+    .map((l) => ({ id: l.locationId!, name: l.name ?? "Kroger", address: [l.address?.addressLine1, l.address?.city].filter(Boolean).join(", ") }));
+}
