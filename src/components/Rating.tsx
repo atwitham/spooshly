@@ -52,7 +52,7 @@ export function Rating({ recipe, onRate }: { recipe: Stars; onRate: (next: Stars
 export function RatingBadge({ recipe }: { recipe: Pick<Recipe, "rating" | "tags"> }) {
   if (isStaple(recipe))
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-xs font-extrabold text-accent">
+      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-ink px-2 py-0.5 text-xs font-extrabold text-accent">
         <Star size={12} className="fill-current" aria-hidden />
         {HOUSE_STAPLE}
       </span>
