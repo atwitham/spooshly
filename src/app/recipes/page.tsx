@@ -10,12 +10,11 @@ import { saveSettings } from "@/lib/db";
 import { addDaysISO, todayISO } from "@/lib/dates";
 import { mealsOn } from "@/lib/plan";
 import { applyFilter, isFiltering, sortRecipes } from "@/lib/recipeFilter";
-import { rankRecipes, type RecipeMatch } from "@/lib/recipes";
+import { bookCover, rankRecipes, type RecipeMatch } from "@/lib/recipes";
 import { Segmented, Spinner } from "@/components/ui";
-import { CookbookForm, RecipeRow, bookColor } from "@/components/recipes";
+import { BookTile, CookbookForm, RecipeRow } from "@/components/recipes";
 import RecipeFilters, { useRecipeFilter } from "@/components/RecipeFilters";
 import { dayName } from "@/components/PlanMeal";
-import { BookIcon } from "@/components/bookIcons";
 import DatabaseStep from "@/components/DatabaseStep";
 import Sheet from "@/components/Sheet";
 
@@ -84,21 +83,9 @@ export default function RecipesPage() {
                 Cookbooks
               </h2>
               <div className="-mx-5 flex gap-2.5 overflow-x-auto px-5 pb-1">
-                {cookbooks.map((b) => {
-                  const n = entries.filter((e) => e.cookbook_id === b.id).length;
-                  const c = bookColor(b.color);
-                  return (
-                    <Link key={b.id} href={`/recipes/cookbook/${b.id}`} className="flex min-h-[118px] w-[134px] flex-none flex-col justify-between gap-2.5 rounded-[22px] p-3.5" style={{ background: c.tint, color: c.ink }}>
-                      <BookIcon icon={b.icon} size={26} />
-                      <span className="flex flex-col">
-                        <span className="d line-clamp-2 text-[15px] font-extrabold leading-tight">{b.name}</span>
-                        <span className="text-xs font-semibold">
-                          {n} recipe{n === 1 ? "" : "s"}
-                        </span>
-                      </span>
-                    </Link>
-                  );
-                })}
+                {cookbooks.map((b) => (
+                  <BookTile key={b.id} book={b} count={entries.filter((e) => e.cookbook_id === b.id).length} cover={bookCover(b.id, entries, recipes)} />
+                ))}
                 <button type="button" onClick={() => setSheet("book")} className="flex min-h-[118px] w-[134px] flex-none flex-col items-start justify-between gap-2.5 rounded-[22px] border-2 border-dashed border-[#CBD5CC] p-3.5 text-left text-primary">
                   <Plus size={22} strokeWidth={2.4} aria-hidden />
                   <span className="d text-[15px] font-extrabold leading-tight">New cookbook</span>
