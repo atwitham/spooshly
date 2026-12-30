@@ -1,10 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowDownUp, Check, Clock, Leaf, Search, Tag, X } from "lucide-react";
+import { ArrowDownUp, Check, Clock, Leaf, Search, Star, Tag, X } from "lucide-react";
 import { useKitchen } from "@/lib/KitchenProvider";
 import type { Recipe } from "@/lib/recipes";
 import { NO_FILTER, type RecipeFilter, SORTS, TIMES, allTags, commonIngredients, isFiltering } from "@/lib/recipeFilter";
+import { HOUSE_STAPLE, isStaple, plainTags } from "@/lib/staple";
 import { tokens } from "@/lib/normalize";
 import Sheet from "./Sheet";
 
@@ -39,7 +40,9 @@ export function useRecipeFilter(key: string): [RecipeFilter, (f: RecipeFilter) =
 export default function RecipeFilters({ filter: f, onChange, recipes, sorting = true }: { filter: RecipeFilter; onChange: (f: RecipeFilter) => void; recipes: Recipe[]; sorting?: boolean }) {
   const k = useKitchen();
   const [open, setOpen] = useState<"sort" | "ingredients" | "tags" | "time" | null>(null);
-  const tags = useMemo(() => allTags(recipes), [recipes]);
+  const tags = useMemo(() => plainTags(allTags(recipes)), [recipes]);
+  const staples = f.tags.includes(HOUSE_STAPLE);
+  const picked = plainTags(f.tags);
   const untimed = recipes.filter((r) => !r.total_minutes).length;
   const chip = (on: boolean) => `flex h-11 flex-none items-center gap-1.5 rounded-full px-4 text-sm font-bold ${on ? "bg-ink text-white" : "bg-surface text-ink shadow-soft"}`;
   const several = (list: string[], none: string) => (list.length === 0 ? none : list.length === 1 ? list[0] : `${list[0]} +${list.length - 1}`);
@@ -63,14 +66,21 @@ export default function RecipeFilters({ filter: f, onChange, recipes, sorting = 
             {SORTS.find((s) => s.value === f.sort)!.short}
           </button>
         )}
+        {(staples || recipes.some(isStaple)) && (
+          // One group at a time: house staples, or recipes with these tags.
+          <button type="button" aria-pressed={staples} onClick={() => onChange({ ...f, tags: staples ? [] : [HOUSE_STAPLE] })} className={staples ? "flex h-11 flex-none items-center gap-1.5 rounded-full bg-ink px-4 text-sm font-bold text-accent" : chip(false)}>
+            <Star size={15} className={staples ? "fill-current" : ""} aria-hidden />
+            {HOUSE_STAPLE}s
+          </button>
+        )}
         <button type="button" aria-haspopup="dialog" onClick={() => setOpen("ingredients")} className={chip(f.ingredients.length > 0)}>
           <Leaf size={15} aria-hidden />
           {several(f.ingredients, "Ingredients")}
         </button>
         {k.extras.planReady && (
-          <button type="button" aria-haspopup="dialog" onClick={() => setOpen("tags")} className={chip(f.tags.length > 0)}>
+          <button type="button" aria-haspopup="dialog" onClick={() => setOpen("tags")} className={chip(picked.length > 0)}>
             <Tag size={15} aria-hidden />
-            {several(f.tags, "Tags")}
+            {several(picked, "Tags")}
           </button>
         )}
         <button type="button" aria-haspopup="dialog" onClick={() => setOpen("time")} className={chip(f.maxMinutes !== null)}>
@@ -131,7 +141,7 @@ export default function RecipeFilters({ filter: f, onChange, recipes, sorting = 
               {tags.map((t) => {
                 const on = f.tags.includes(t);
                 return (
-                  <button key={t} type="button" aria-pressed={on} onClick={() => onChange({ ...f, tags: on ? f.tags.filter((x) => x !== t) : [...f.tags, t] })} className={chip(on)}>
+                  <button key={t} type="button" aria-pressed={on} onClick={() => onChange({ ...f, tags: on ? picked.filter((x) => x !== t) : [...picked, t] })} className={chip(on)}>
                     {on && <Check size={15} strokeWidth={3} aria-hidden />}
                     {t}
                   </button>

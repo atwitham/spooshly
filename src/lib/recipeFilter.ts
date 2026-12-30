@@ -2,6 +2,7 @@
 import { coreTokens, titleCase } from "./match";
 import { tokens } from "./normalize";
 import type { Recipe, RecipeMatch } from "./recipes";
+import { isStaple } from "./staple";
 
 export type RecipeSort = "newest" | "az" | "rating" | "quickest" | "fewest";
 export const SORTS: { value: RecipeSort; label: string; short: string }[] = [
@@ -45,13 +46,14 @@ export function applyFilter(list: RecipeMatch[], f: RecipeFilter): RecipeMatch[]
 }
 
 const title = (m: RecipeMatch) => m.recipe.title.replace(/^[^a-z0-9]+/i, "");
+const stars = (r: Recipe) => (isStaple(r) ? 6 : r.rating ?? 0);
 /** Pinned recipes stay on top, whatever the order. */
 export function sortRecipes(list: RecipeMatch[], sort: RecipeSort): RecipeMatch[] {
   const az = (a: RecipeMatch, b: RecipeMatch) => title(a).localeCompare(title(b), undefined, { sensitivity: "base", numeric: true });
   const by: Record<RecipeSort, (a: RecipeMatch, b: RecipeMatch) => number> = {
     newest: (a, b) => (a.recipe.created_at < b.recipe.created_at ? 1 : a.recipe.created_at > b.recipe.created_at ? -1 : 0),
     az,
-    rating: (a, b) => (b.recipe.rating ?? 0) - (a.recipe.rating ?? 0) || az(a, b),
+    rating: (a, b) => stars(b.recipe) - stars(a.recipe) || az(a, b),
     quickest: (a, b) => (a.recipe.total_minutes || 1e9) - (b.recipe.total_minutes || 1e9) || az(a, b),
     fewest: (a, b) => (a.items.length ? a.need.length : 1e9) - (b.items.length ? b.need.length : 1e9) || az(a, b),
   };

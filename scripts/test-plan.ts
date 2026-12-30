@@ -1,4 +1,5 @@
 /** Measures, servings, meal plan and recipe filters. Run with npm test. */
+import { HOUSE_STAPLE, isStaple, plainTags, rate } from "../src/lib/staple";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseIngredientLine, parseIngredientList } from "../src/lib/ingredients";
@@ -219,4 +220,18 @@ test("unit prices only for plain sizes", () => {
   assert.equal(unitPrice(24, "2 oz"), "$12.00 per oz");
   for (const s of ["12 ct / 12 fl oz", "1 each", "1 ct", "family size", "", null]) assert.equal(unitPrice(4, s), null);
   assert.equal(unitPrice(null, "16 oz"), null);
+});
+
+test("the sixth star makes a house staple and leaves other ratings and tags alone", () => {
+  const r = (rating: number | null, tags: string[] = []) => ({ rating, tags });
+  assert.deepEqual(rate(r(null, ["Dinner"]), 3), r(3, ["Dinner"]));
+  assert.deepEqual(rate(r(3), 3), r(null));
+  assert.deepEqual(rate(r(4, ["Dinner"]), 6), r(5, ["Dinner", HOUSE_STAPLE]));
+  const on = r(5, ["Dinner", HOUSE_STAPLE]);
+  assert.ok(isStaple(on) && !isStaple(r(5)) && !isStaple({}));
+  // Off again keeps the five stars. A lower star takes the sixth away.
+  assert.deepEqual(rate(on, 6), r(5, ["Dinner"]));
+  assert.deepEqual(rate(on, 5), r(5, ["Dinner"]));
+  assert.deepEqual(rate(on, 2), r(2, ["Dinner"]));
+  assert.deepEqual(plainTags(on.tags), ["Dinner"]);
 });

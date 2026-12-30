@@ -11,7 +11,9 @@ import { type IngredientStatus, type Recipe, checkRecipe, fmtMinutes } from "@/l
 import { titleCase } from "@/lib/match";
 import type { Product } from "@/lib/types";
 import { BackButton, Segmented, Spinner, StatusChip } from "@/components/ui";
-import { CookbookPicker, RecipePhoto, ServingsStepper, Stars, TagPicker, bookColor, useAddIngredients, useMeasures } from "@/components/recipes";
+import { CookbookPicker, RecipePhoto, ServingsStepper, TagPicker, bookColor, useAddIngredients, useMeasures } from "@/components/recipes";
+import { Rating } from "@/components/Rating";
+import { plainTags } from "@/lib/staple";
 import { PlanSheet } from "@/components/PlanMeal";
 import CookedSheet from "@/components/CookedSheet";
 import { BookIcon } from "@/components/bookIcons";
@@ -44,7 +46,7 @@ export default function RecipePage() {
   const [busy, setBusy] = useState(false);
 
   // Pin and stars show at once and save one after another, so a quick second tap is never lost.
-  const [marks, setMarks] = useState<Partial<Pick<Recipe, "pinned" | "rating">>>({});
+  const [marks, setMarks] = useState<Partial<Pick<Recipe, "pinned" | "rating" | "tags">>>({});
   const saves = useRef<Promise<unknown>>(Promise.resolve());
 
   const recipe = k.extras.recipes.find((r) => r.id === id);
@@ -66,10 +68,11 @@ export default function RecipePage() {
   const time = fmtMinutes(recipe.total_minutes);
   const y = readYield(recipe.servings);
   const planReady = k.extras.planReady;
-  const tags = recipe.tags ?? [];
+  const tags = marks.tags ?? recipe.tags ?? [];
+  const shownTags = plainTags(tags);
   const pinned = marks.pinned ?? !!recipe.pinned;
   const rating = marks.rating !== undefined ? marks.rating : recipe.rating;
-  const mark = (change: Partial<Pick<Recipe, "pinned" | "rating">>, said?: string) => {
+  const mark = (change: Partial<Pick<Recipe, "pinned" | "rating" | "tags">>, said?: string) => {
     setMarks((x) => ({ ...x, ...change }));
     saves.current = saves.current.then(async () => {
       try {
@@ -137,7 +140,7 @@ export default function RecipePage() {
               </span>
             )}
           </div>
-          {planReady && <Stars value={rating} onRate={(n) => mark({ rating: n })} />}
+          {planReady && <Rating recipe={{ rating, tags }} onRate={mark} />}
           {isWebLink(recipe.source_url) && (
             <a href={recipe.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[32px] items-center gap-1.5 self-start text-sm font-bold text-primary">
               Original recipe on {host(recipe.source_url)}
@@ -158,7 +161,7 @@ export default function RecipePage() {
             {planReady && (
               <button type="button" onClick={() => setSheet("tags")} aria-label="Edit tags" className="flex h-9 items-center gap-1.5 rounded-full bg-surface px-3 text-[13px] font-bold text-primary shadow-soft">
                 <Tag size={14} aria-hidden />
-                {tags.length ? tags.join(", ") : "Add tags"}
+                {shownTags.length ? shownTags.join(", ") : "Add tags"}
               </button>
             )}
           </div>
@@ -286,7 +289,7 @@ export default function RecipePage() {
       {booksOpen && <BooksSheet householdId={recipe.household_id} recipeId={id} current={bookIds} onClose={() => setBooksOpen(false)} />}
       {sheet === "plan" && <PlanSheet recipe={recipe} times={times} onClose={() => setSheet(null)} />}
       {sheet === "cooked" && <CookedSheet recipe={recipe} times={times} mealId={mealId} onClose={() => setSheet(null)} />}
-      {sheet === "tags" && <TagsSheet current={tags} busy={busy} onClose={() => setSheet(null)} onSave={(t) => run(async () => { await markRecipe(id, { tags: t }); await k.reload(); }).then(() => setSheet(null))} />}
+      {sheet === "tags" && <TagsSheet current={tags} busy={busy} onClose={() => setSheet(null)} onSave={(t) => run(async () => { await saves.current; await markRecipe(id, { tags: t }); await k.reload(); setMarks((x) => ({ ...x, tags: undefined })); }).then(() => setSheet(null))} />}
     </div>
   );
 }

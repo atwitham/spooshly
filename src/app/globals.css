@@ -117,6 +117,9 @@ textarea {
   }
 }
 
+.staple-burst {
+  display: none;
+}
 @media (prefers-reduced-motion: no-preference) {
   .sheet-in {
     animation: sheet-in 200ms ease-out;
@@ -125,6 +128,36 @@ textarea {
     from {
       transform: translateY(24px);
       opacity: 0;
+    }
+  }
+
+  /* The sixth star lands with a pop and a few flying stars. */
+  .staple-pop {
+    animation: staple-pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+  .staple-burst {
+    @apply pointer-events-none absolute block left-[18px] top-1/2;
+  }
+  .staple-burst > svg {
+    position: absolute;
+    left: -6px;
+    top: -6px;
+    opacity: 0;
+    animation: staple-fly 0.7s ease-out;
+  }
+  @keyframes staple-pop {
+    from {
+      transform: scale(0.8);
+    }
+  }
+  @keyframes staple-fly {
+    from {
+      opacity: 1;
+      transform: rotate(var(--a)) translateY(-8px) scale(0.6);
+    }
+    to {
+      opacity: 0;
+      transform: rotate(var(--a)) translateY(-44px) scale(1.1);
     }
   }
 }
