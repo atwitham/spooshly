@@ -6,10 +6,10 @@ export const dynamic = "force-dynamic";
 
 /** Kroger sends the shopper back here after they sign in. */
 export async function GET(req: NextRequest) {
-  const back = (q: string) => NextResponse.redirect(new URL(`/list/kroger${q}`, req.nextUrl.origin));
   const code = req.nextUrl.searchParams.get("code");
   const state = req.nextUrl.searchParams.get("state");
   const expected = req.cookies.get(STATE_COOKIE)?.value;
+  const back = (q: string) => NextResponse.redirect(new URL(expected?.endsWith(".settings") ? `/settings${q}#stores` : `/list/kroger${q}`, req.nextUrl.origin));
   let res: NextResponse;
   if (!krogerConfigured()) res = back("?problem=setup");
   else if (!code || !state || !expected || state !== expected) res = back("?problem=signin");
