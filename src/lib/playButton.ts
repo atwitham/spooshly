@@ -32,6 +32,9 @@ export function findPlayButton({ data, width: w, height: h }: Pixels): number | 
       if (data[i] < 232 || data[i + 1] < 232 || data[i + 2] < 232) return null;
     }
 
+  // On a dark picture the circle's edge hardly shows, but its triangle and size are always the same.
+  if (hasUsualButton({ data, width: w, height: h })) return w * USUAL_RADIUS;
+
   // Brightness along rings: the circle's edge is where it drops to about 0.6.
   const maxR = Math.floor(small / 2) - 6;
   const light: Float64Array[] = [];
@@ -59,6 +62,55 @@ export function findPlayButton({ data, width: w, height: h }: Pixels): number | 
     if (middle < Math.log(0.74) && middle > Math.log(0.46) && (!best || score > best.score)) best = { r, score };
   }
   return best && best.score > 0.2 ? best.r : null;
+}
+
+/** A white triangle pointing right, of the usual size, on a circle where nothing is brighter than the shade allows. */
+function hasUsualButton({ data, width: w, height: h }: Pixels): boolean {
+  const cx = (w - 1) / 2;
+  const cy = (h - 1) / 2;
+  const radius = w * USUAL_RADIUS;
+  if (radius + 2 > Math.min(cx, cy)) return false;
+  const white = (x: number, y: number) => {
+    const i = (y * w + x) * 4;
+    return Math.min(data[i], data[i + 1], data[i + 2]) > 205;
+  };
+  const reach = Math.ceil(radius * 0.7);
+  const mx = Math.round(cx);
+  const my = Math.round(cy);
+  const seen = new Set<number>([my * w + mx]);
+  const queue = [my * w + mx];
+  let left = mx, right = mx, top = my, bottom = my;
+  const rows = new Map<number, number>();
+  while (queue.length) {
+    const p = queue.pop()!;
+    const x = p % w;
+    const y = (p - x) / w;
+    if (Math.abs(x - mx) > reach || Math.abs(y - my) > reach) return false;
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+    rows.set(x, (rows.get(x) ?? 0) + 1);
+    for (const q of [p + 1, p - 1, p + w, p - w]) if (!seen.has(q) && white(q % w, Math.floor(q / w))) {
+      seen.add(q);
+      queue.push(q);
+    }
+  }
+  const wide = right - left + 1;
+  const tall = bottom - top + 1;
+  if (Math.abs(wide / w - 0.093) > 0.012 || Math.abs(tall / w - 0.103) > 0.014 || Math.abs((left + right) / 2 - cx - w * 0.009) > w * 0.012 || Math.abs((top + bottom) / 2 - cy) > w * 0.01) return false;
+  const tallAt = (share: number) => rows.get(Math.round(left + wide * share)) ?? 0;
+  if (seen.size < wide * tall * 0.45 || seen.size > wide * tall * 0.75 || tallAt(0.2) < tall * 0.65 || tallAt(0.8) > tall * 0.45) return false;
+  // Everything else on the circle is behind the shade, so at most 0.6 of white.
+  let over = 0;
+  let all = 0;
+  for (let y = Math.ceil(cy - radius); y <= cy + radius; y++) for (let x = Math.ceil(cx - radius); x <= cx + radius; x++) {
+    if (Math.hypot(x - cx, y - cy) > radius - 2 || (x > left - 5 && x < right + 5 && y > top - 5 && y < bottom + 5)) continue;
+    const i = (y * w + x) * 4;
+    all++;
+    if (Math.max(data[i], data[i + 1], data[i + 2]) > 166) over++;
+  }
+  return over < all * 0.01;
 }
 
 /** Takes the play button off, in place. False when there isn't one. */

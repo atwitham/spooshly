@@ -252,6 +252,8 @@ export function tidyCaption(caption: string): string {
     if (!/[\p{L}\p{N}]/u.test(line)) continue;
     if (/^(?:please )?(?:follow|save (?:this|for)|comment|share|tag|like|dm|link in|recipe (?:below|in)|full recipe)\b/i.test(heads(line)) && !STARTS_WITH_AMOUNT.test(line)) continue;
     const h = heads(line);
+    // "450 calories | 40g protein" isn't an ingredient.
+    if (/\b(?:k?cals?|calories)\b/i.test(h) || /^\d+ ?g? (?:of )?(?:protein|carbs?|fat|fib(?:er|re))(?: per \w+| each)?$/i.test(h)) continue;
     if (/^(?:the )?ingredients?\b/i.test(h) && h.length < 45) {
       if (part !== "ing") out.push("Ingredients");
       part = "ing";

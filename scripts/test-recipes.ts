@@ -236,7 +236,7 @@ test("an Instagram caption becomes a recipe, without the comments", () => {
 
 test("an Instagram caption without headings, and one without a recipe", () => {
   const url = "https://www.instagram.com/p/abc/";
-  const r = recipeFromHtml(IG("Easy lasagna soup\nMy kids ask for this one.\n1 lb ground beef\n4 cups broth\n8 oz noodles\nBrown the beef in a large pot over medium heat, then drain off most of the fat.\nAdd the rest and simmer for 15 minutes."), url)!;
+  const r = recipeFromHtml(IG("Easy lasagna soup\nMy kids ask for this one.\n450 calories | 40g protein\n38g protein per bowl\n1 lb ground beef\n4 cups broth\n8 oz noodles\nBrown the beef in a large pot over medium heat, then drain off most of the fat.\nAdd the rest and simmer for 15 minutes."), url)!;
   assert.equal(r.title, "Easy lasagna soup");
   assert.equal(r.ingredients.length, 3);
   assert.equal(r.steps.length, 2);
@@ -269,5 +269,10 @@ test("Instagram's play button comes off, and other photos are left alone", () =>
   }
   assert.ok(n > 3000 && off <= 2, `off by ${off}`);
   assert.equal(findPlayButton({ data: drawn, width: w, height: h }), null);
+  // On a dark picture the circle's edge can't be seen.
+  const dark = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) dark.set(triangle(x, y) ? [255, 255, 255, 255] : [6, 4, 4, 255], (y * w + x) * 4);
+  assert.ok(removePlayButton({ data: dark, width: w, height: h }));
+  assert.ok(dark[(200 * w + 200) * 4] < 40);
   assert.equal(removePlayButton({ data: plain, width: w, height: h }), false);
 });
