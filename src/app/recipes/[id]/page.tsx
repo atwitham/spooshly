@@ -15,6 +15,7 @@ import { CookbookPicker, RecipePhoto, ServingsStepper, TagPicker, bookColor, use
 import { Rating } from "@/components/Rating";
 import { plainTags } from "@/lib/staple";
 import { PlanSheet } from "@/components/PlanMeal";
+import PhotoHelp from "@/components/PhotoHelp";
 import CookedSheet from "@/components/CookedSheet";
 import { BookIcon } from "@/components/bookIcons";
 import DatabaseStep from "@/components/DatabaseStep";
@@ -43,6 +44,7 @@ export default function RecipePage() {
   // Opened from the meal plan: show it for that many people.
   const mealId = useSearchParams().get("meal");
   const [confirm, setConfirm] = useState(false);
+  const [photoless, setPhotoless] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // Pin and stars show at once and save one after another, so a quick second tap is never lost.
@@ -100,7 +102,7 @@ export default function RecipePage() {
   return (
     <div className="mx-auto max-w-[560px]">
       <div className="relative">
-        <RecipePhoto recipe={recipe} className={recipe.image_url ? "aspect-[4/3] w-full" : "h-[110px] w-full"} />
+        <RecipePhoto recipe={recipe} onMissing={setPhotoless} className={recipe.image_url && !photoless ? "aspect-[4/3] w-full" : "h-[130px] w-full"} />
         <div className="absolute left-4 top-4">
           <BackButton />
         </div>
@@ -123,6 +125,7 @@ export default function RecipePage() {
       </div>
 
       <main className="flex flex-col gap-5 px-5 pt-4">
+        {photoless && <PhotoHelp recipe={recipe} />}
         <div className="flex flex-col gap-2.5">
           <h1 className="d m-0 text-[28px] font-extrabold leading-[1.08]">{recipe.title}</h1>
           <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-sm text-muted">

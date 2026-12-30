@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { CalendarDays, ChevronRight, Link2, Plus, SlidersHorizontal, X } from "lucide-react";
+import { CalendarDays, Camera, ChevronRight, Link2, Plus, SlidersHorizontal, X } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { createCookbook } from "@/lib/extras";
@@ -10,6 +10,7 @@ import { saveSettings } from "@/lib/db";
 import { addDaysISO, todayISO } from "@/lib/dates";
 import { mealsOn } from "@/lib/plan";
 import { applyFilter, isFiltering, sortRecipes } from "@/lib/recipeFilter";
+import { needsPhoto } from "@/lib/links";
 import { bookCover, rankRecipes, type RecipeMatch } from "@/lib/recipes";
 import { Segmented, Spinner } from "@/components/ui";
 import { BookTile, CookbookForm, RecipeRow } from "@/components/recipes";
@@ -48,6 +49,7 @@ export default function RecipesPage() {
   const nothing = <p className="text-center text-sm text-muted">{isFiltering(filter) ? "No recipes match. Try fewer filters." : "Your saved recipes have no ingredients yet."}</p>;
 
   const today = todayISO();
+  const photoless = recipes.filter(needsPhoto).length;
   const next = mealsOn(Array.from({ length: 7 }, (_, i) => addDaysISO(today, i)), k.extras.meals, recipes).filter((x) => !x.meal.cooked_at);
 
   return (
@@ -101,6 +103,19 @@ export default function RecipesPage() {
               </span>
               <ChevronRight size={20} className="flex-none text-muted" aria-hidden />
             </Link>
+
+            {photoless > 0 && (
+              <Link href="/recipes/photos" className="card flex min-h-[64px] items-center gap-3 px-4 py-2.5">
+                <Camera size={24} strokeWidth={1.9} className="flex-none text-primary" aria-hidden />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="text-base font-bold">
+                    {photoless} recipe{photoless === 1 ? " needs" : "s need"} a photo
+                  </span>
+                  <span className="truncate text-[13px] text-muted">Get it from the link, or add your own</span>
+                </span>
+                <ChevronRight size={20} className="flex-none text-muted" aria-hidden />
+              </Link>
+            )}
 
             <RecipeFilters filter={filter} onChange={setFilter} recipes={recipes} sorting={view === "all"} />
 

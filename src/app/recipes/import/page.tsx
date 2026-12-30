@@ -12,7 +12,7 @@ import { savePhoto, shrinkPhoto } from "@/lib/recipePhoto";
 import { FullScreen, Spinner } from "@/components/ui";
 import DatabaseStep from "@/components/DatabaseStep";
 
-type Row = FileRecipe & { on: boolean; have: boolean; state: "waiting" | "saved" | "no photo" | "failed"; id: string | null };
+type Row = FileRecipe & { on: boolean; have: boolean; twice: boolean; state: "waiting" | "saved" | "no photo" | "failed"; id: string | null };
 
 /** Brings in many recipes at once from a file, skipping ones already here. The whole import can be undone. */
 export default function ImportRecipesPage() {
@@ -30,9 +30,10 @@ export default function ImportRecipesPage() {
     try {
       const list = readRecipeFile(await file.text());
       setRows(
-        list.map((r) => {
+        list.map((r, i) => {
           const have = alreadyHave(r, k.extras.recipes);
-          return { ...r, have, on: !have, state: "waiting", id: null };
+          const twice = alreadyHave(r, list.slice(0, i));
+          return { ...r, have, twice, on: !have && !twice, state: "waiting", id: null };
         })
       );
       setFinished(false);
@@ -143,7 +144,7 @@ export default function ImportRecipesPage() {
                 <FileUp size={22} className="flex-none text-primary" aria-hidden />
                 <span className="flex flex-col">
                   <span className="font-bold">{rows.length ? "Choose another file" : "Choose a recipe file"}</span>
-                  <span className="text-[13px] text-muted">Recipes you already have are left out</span>
+                  <span className="text-[13px] text-muted">Recipes you already have, or that are in it twice, are left out</span>
                 </span>
               </button>
             )}
@@ -177,7 +178,7 @@ export default function ImportRecipesPage() {
                           r.cookbooks.filter((n) => booksFor({ cookbooks: [n] }, k.extras.cookbooks).length).join(", ") || "No cookbook",
                           `${r.ingredients.length} ingredients`,
                           `${r.steps.length} steps`,
-                          r.have && !r.id ? "Already in Splooshly" : "",
+                          r.id ? "" : r.have ? "Already in Splooshly" : r.twice ? "In this file twice" : "",
                           label[r.state],
                         ]
                           .filter(Boolean)

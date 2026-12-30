@@ -10,6 +10,20 @@ export interface Pixels {
   height: number;
 }
 
+/** True for a picture that's all one color, like the empty image some sites send first. */
+export function looksBlank({ data, width: w, height: h }: Pixels): boolean {
+  let min = 255;
+  let max = 0;
+  for (let y = 0; y < 24; y++)
+    for (let x = 0; x < 24; x++) {
+      const i = (Math.floor(((y + 0.5) * h) / 24) * w + Math.floor(((x + 0.5) * w) / 24)) * 4;
+      const v = data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11;
+      min = Math.min(min, v);
+      max = Math.max(max, v);
+    }
+  return max - min < 12;
+}
+
 /** How much light the circle lets through. */
 const THROUGH = 0.6;
 /** The circle's radius as a share of the picture's width. */

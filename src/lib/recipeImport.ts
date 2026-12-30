@@ -9,6 +9,8 @@ export interface ImportedRecipe {
   title: string;
   source_url: string | null;
   image_url: string | null;
+  /** Every picture on the page worth trying, best first. */
+  images?: string[];
   servings: string | null;
   total_minutes: number | null;
   ingredients: Ingredient[];
@@ -212,7 +214,7 @@ export function recipeFromHtml(html: string, url: string | null): ImportedRecipe
   return recipeFromHeadings(page, url);
 }
 
-const isInstagram = (url: string | null) => {
+export const isInstagram = (url: string | null) => {
   try {
     return !!url && /(^|\.)instagram\.com$/i.test(new URL(url).hostname);
   } catch {
@@ -293,6 +295,45 @@ export function tidyCaption(caption: string): string {
 
 /** The picture a page offers for link previews, for when the recipe itself isn't on the page. */
 export const pageImage = (html: string, url: string | null): string | null => imageFrom(metaTag(html, "og:image"), url);
+
+const NOT_FOOD = /logo|icon|avatar|gravatar|sprite|badge|button|banner|placeholder|pixel|tracking|spacer|emoji|author|profile|headshot|\badvert|pinterest|facebook|\.svg\b|\.gif\b/i;
+
+/** Pictures to try for a page, best first: the recipe's own, the link preview's, then the large ones in the article. */
+export function pageImages(html: string, url: string | null, first?: string | null): string[] {
+  const page = html.slice(0, 4_000_000);
+  const out: (string | null)[] = [first ?? null];
+  const add = (v: unknown) => asArray(v).forEach((x) => out.push(imageFrom(x, url)));
+  if (!isInstagram(url)) {
+    const re = /<script\b[^>]*type\s*=\s*["']?application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi;
+    const found: Json[] = [];
+    for (let m = re.exec(page); m; m = re.exec(page)) findRecipes(parseLoose(m[1]), found);
+    found.forEach((r) => add(r.image));
+  }
+  for (const p of ["og:image", "og:image:secure_url", "twitter:image", "twitter:image:src"]) add(metaTag(page, p));
+  // Everything else on an Instagram page is other people's.
+  if (!isInstagram(url)) {
+    const start = Math.max(0, page.search(/<(?:article|main)\b/i));
+    const body = page.slice(start).replace(/<(script|style|nav|footer|aside)\b[\s\S]*?<\/\1>/gi, " ");
+    const re = /<img\b[^>]*>/gi;
+    for (let m = re.exec(body), n = 0; m && n < 60; m = re.exec(body), n++) {
+      const tag = m[0];
+      const attr = (name: string) => tag.match(new RegExp(`\\s${name}\\s*=\\s*(["'])([\\s\\S]*?)\\1`, "i"))?.[2] ?? "";
+      const width = Number(attr("width").replace(/px$/, "")) || 0;
+      const height = Number(attr("height").replace(/px$/, "")) || 0;
+      if ((width && width < 300) || (height && height < 200)) continue;
+      // The widest version on offer, up to about what a phone can use.
+      const sizes = (attr("data-srcset") || attr("data-lazy-srcset") || attr("srcset"))
+        .split(/,\s+/)
+        .map((s) => s.trim().match(/^(\S+)\s+(\d+)w$/))
+        .filter((x): x is RegExpMatchArray => !!x && Number(x[2]) <= 1600)
+        .sort((a, b) => Number(b[2]) - Number(a[2]));
+      const src = sizes[0]?.[1] || attr("data-src") || attr("data-lazy-src") || attr("src");
+      if (!src || src.startsWith("data:") || NOT_FOOD.test(src) || NOT_FOOD.test(attr("class")) || (!width && !sizes[0] && !attr("alt"))) continue;
+      add(src);
+    }
+  }
+  return Array.from(new Set(out.filter((x): x is string => !!x))).slice(0, 8);
+}
 
 /**
  * Pages with no recipe data at all: look for an "Ingredients" heading and a

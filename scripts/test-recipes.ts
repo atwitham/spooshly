@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { coreTokens, guessCategory, matchKey, matchProduct } from "../src/lib/match";
 import { amountLabel, parseIngredientLine, parseIngredientList } from "../src/lib/ingredients";
-import { minutesFromIso, recipeFromHtml, recipeFromText } from "../src/lib/recipeImport";
+import { minutesFromIso, pageImages, recipeFromHtml, recipeFromText } from "../src/lib/recipeImport";
 import { bookCover, checkRecipe, rankRecipes, type KitchenView, type Recipe } from "../src/lib/recipes";
 import { alreadyHave, booksFor, readRecipeFile } from "../src/lib/recipeFile";
-import { findPlayButton, removePlayButton } from "../src/lib/playButton";
+import { findPlayButton, looksBlank, removePlayButton } from "../src/lib/playButton";
+import { linkKey, needsPhoto, sameTitle, savedFrom } from "../src/lib/links";
 import { parseReceipt } from "../src/lib/receipt";
 import { checkUrl, isPublicAddress } from "../src/lib/server/fetchPage";
 import { flattenLight, targetSize } from "../src/lib/imagePrep";
@@ -203,8 +204,9 @@ test("a file of recipes is read with its sections, link, cookbook and photo", ()
   assert.throws(() => readRecipeFile("nope"));
   assert.throws(() => readRecipeFile("{}"));
   assert.deepEqual(booksFor(r, [{ id: "1", name: "ALDI Dinner" }, { id: "2", name: "Brekky" }]), ["1"]);
-  assert.ok(alreadyHave(r, [{ title: "chalupa" }]));
-  assert.ok(!alreadyHave(r, [{ title: "Chalupa Bowl" }]));
+  assert.ok(alreadyHave(r, [{ title: "chalupa", source_url: null }]));
+  assert.ok(!alreadyHave(r, [{ title: "Chalupa Bowl", source_url: null }]));
+  assert.ok(alreadyHave(r, [{ title: "Chalupa Bowl", source_url: "http://www.example.com/a/?utm_source=x" }]));
 });
 
 test("a cookbook's cover is a pinned recipe's photo, then the best rated, then the newest", () => {
@@ -275,4 +277,43 @@ test("Instagram's play button comes off, and other photos are left alone", () =>
   assert.ok(removePlayButton({ data: dark, width: w, height: h }));
   assert.ok(dark[(200 * w + 200) * 4] < 40);
   assert.equal(removePlayButton({ data: plain, width: w, height: h }), false);
+});
+
+test("the same recipe link is noticed however it was copied", () => {
+  const same = (a: string, b: string) => assert.equal(linkKey(a), linkKey(b), `${a} and ${b}`);
+  const differ = (a: string, b: string) => assert.notEqual(linkKey(a), linkKey(b), `${a} and ${b}`);
+  same("https://www.instagram.com/reel/DX9ST_cz-EL", "https://instagram.com/reels/DX9ST_cz-EL/?igsh=abc==");
+  same("https://www.instagram.com/some.cook/reel/DX9ST_cz-EL/", "instagram.com/p/DX9ST_cz-EL");
+  differ("https://www.instagram.com/reel/DX9ST_cz-EL", "https://www.instagram.com/reel/DX9ST_cz-El");
+  same("https://www.example.com/best-tacos/", "http://example.com/best-tacos?utm_source=pin&fbclid=1#recipe");
+  same("https://example.com/best-tacos/print/", "https://m.example.com/best-tacos/amp");
+  differ("https://example.com/?p=12", "https://example.com/?p=13");
+  same("https://youtu.be/abc123?si=x", "https://www.youtube.com/watch?v=abc123&t=30");
+  assert.equal(linkKey("https://www.instagram.com/"), null);
+  assert.equal(linkKey(""), null);
+  assert.equal(linkKey("not a link"), null);
+  assert.equal(savedFrom("https://example.com/a", [{ source_url: null }, { source_url: "https://www.example.com/a/" }])?.source_url, "https://www.example.com/a/");
+  assert.equal(savedFrom("", [{ source_url: null }]), null);
+  assert.ok(sameTitle("Taco Bowls!", "taco  bowls 🌮"));
+  assert.ok(!sameTitle("🌮", "🍕"));
+});
+
+test("a page's pictures are tried best first, without logos and tiny ones", () => {
+  const html = `<html><head><meta property="og:image" content="https://a.com/share.jpg"><meta name="twitter:image" content="https://a.com/share.jpg">
+<script type="application/ld+json">{"@type":"Recipe","name":"Tacos","image":[{"url":"https://a.com/one.jpg"},"https://a.com/two.jpg"],"recipeIngredient":["1 egg"]}</script></head><body>
+<img src="/logo.png" width="800"><article><img src="data:image/gif;base64,xx" data-src="/pot.jpg" alt="Tacos in a pot"><img src="/tiny.jpg" width="80" height="80">
+<img src="/s.jpg" srcset="/s.jpg 300w, /big.jpg 1200w, /huge.jpg 4000w" width="600"><img src="/author.jpg" alt="Me"></article></body></html>`;
+  assert.deepEqual(pageImages(html, "https://a.com/tacos", "https://a.com/two.jpg"), ["https://a.com/two.jpg", "https://a.com/one.jpg", "https://a.com/share.jpg", "https://a.com/pot.jpg", "https://a.com/big.jpg"]);
+  assert.deepEqual(pageImages(IG("hi", '<img src="https://x.com/someone.jpg" width="600">'), "https://www.instagram.com/p/abc/"), ["https://scontent.cdninstagram.com/v/a.jpg?x=1&y=2"]);
+  assert.deepEqual(pageImages("<html></html>", "https://a.com/x"), []);
+});
+
+test("recipes that still need a photo, and pictures that are just a color", () => {
+  assert.ok(needsPhoto({ image_url: null }));
+  assert.ok(needsPhoto({ image_url: "https://a.com/x.jpg" }));
+  assert.ok(!needsPhoto({ image_url: "https://p.supabase.co/storage/v1/object/public/item-photos/h/recipe-1.jpg" }));
+  const flat = new Uint8ClampedArray(300 * 200 * 4).fill(240);
+  assert.ok(looksBlank({ data: flat, width: 300, height: 200 }));
+  for (let i = 0; i < flat.length / 2; i++) flat[i] = 90;
+  assert.ok(!looksBlank({ data: flat, width: 300, height: 200 }));
 });

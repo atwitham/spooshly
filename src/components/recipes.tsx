@@ -12,6 +12,7 @@ import { guessCategory, titleCase } from "@/lib/match";
 import { type Cookbook, type IngredientStatus, type Recipe, type RecipeMatch, fmtMinutes, listLabel } from "@/lib/recipes";
 import { type Measures, type Yield, stepYield, yieldLabel } from "@/lib/measures";
 import { cleanTag } from "@/lib/recipeImport";
+import { isOurs } from "@/lib/links";
 import { SUGGESTED_TAGS, allTags } from "@/lib/recipeFilter";
 import { plainTags } from "@/lib/staple";
 import { RatingBadge } from "./Rating";
@@ -36,29 +37,66 @@ export const BOOK_COLORS: Record<string, { tint: string; ink: string; label: str
 };
 export const bookColor = (c: string) => BOOK_COLORS[c] ?? BOOK_COLORS.green;
 
-/** Recipe photo, or a quiet placeholder when there isn't one or it won't load. */
-export function RecipePhoto({ recipe, className }: { recipe: Pick<Recipe, "image_url" | "title">; className: string }) {
-  const [bad, setBad] = useState(false);
-  if (!recipe.image_url || bad)
-    return (
-      <span className={`flex items-center justify-center bg-primary-tint text-primary ${className}`} aria-hidden>
-        <ChefHat size={26} strokeWidth={1.8} />
-      </span>
-    );
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={recipe.image_url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} className={`bg-soft object-cover ${className}`} />;
+/** Tries a photo again when it doesn't load: after a moment, then whenever the phone is back online or the app is reopened. */
+function usePhoto(url: string | null) {
+  const [tries, setTries] = useState(0);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setTries(0);
+    setFailed(false);
+  }, [url]);
+  useEffect(() => {
+    if (!failed) return;
+    const again = () => {
+      if (document.visibilityState === "hidden") return;
+      setTries((n) => n + 1);
+      setFailed(false);
+    };
+    const timer = tries < RETRY_AFTER.length ? setTimeout(again, RETRY_AFTER[tries]) : null;
+    window.addEventListener("online", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener("online", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [failed, tries]);
+  // A new address makes the phone ask again instead of remembering the failure.
+  const src = !url || failed ? null : tries && isOurs(url) ? `${url}?again=${tries}` : url;
+  return { src, tries, gaveUp: failed && tries >= RETRY_AFTER.length, onError: () => setFailed(true) };
+}
+const RETRY_AFTER = [1000, 4000, 12000];
+
+/** Recipe photo. A quiet placeholder shows until it arrives, or when there isn't one. */
+export function RecipePhoto({ recipe, className, onMissing }: { recipe: Pick<Recipe, "image_url" | "title">; className: string; onMissing?: (missing: boolean) => void }) {
+  const p = usePhoto(recipe.image_url);
+  const missing = !recipe.image_url || p.gaveUp;
+  useEffect(() => onMissing?.(missing), [missing, onMissing]);
+  return (
+    <span className={`relative flex items-center justify-center overflow-hidden bg-primary-tint text-primary ${className}`} aria-hidden>
+      <ChefHat size={26} strokeWidth={1.8} />
+      {p.src && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img key={p.tries} src={p.src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={p.onError} className="absolute inset-0 h-full w-full object-cover" />
+      )}
+    </span>
+  );
 }
 
 /** A cookbook on the shelf. Its cover is a photo from one of its recipes, or its icon when none has one. */
 export function BookTile({ book, count, cover }: { book: Cookbook; count: number; cover: Recipe | null }) {
-  const [bad, setBad] = useState<string | null>(null);
+  const p = usePhoto(cover?.image_url ?? null);
   const c = bookColor(book.color);
-  const photo = cover?.image_url && cover.image_url !== bad ? cover.image_url : null;
+  const photo = !!cover?.image_url && !p.gaveUp;
   return (
     <Link href={`/recipes/cookbook/${book.id}`} className="relative flex min-h-[118px] w-[134px] flex-none flex-col justify-between overflow-hidden rounded-[22px]" style={{ background: c.tint, color: c.ink }}>
       {photo ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={photo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(photo)} className="h-[92px] w-full flex-none object-cover" />
+        <span className="relative block h-[92px] w-full flex-none bg-white/50">
+          {p.src && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={p.tries} src={p.src} alt="" referrerPolicy="no-referrer" onError={p.onError} className="absolute inset-0 h-full w-full object-cover" />
+          )}
+        </span>
       ) : (
         <span className="px-3.5 pt-3.5">
           <BookIcon icon={book.icon} size={26} />

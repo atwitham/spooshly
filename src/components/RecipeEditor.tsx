@@ -7,7 +7,8 @@ import type { RecipeInput } from "@/lib/extras";
 import { FullScreen, centerOnFocus } from "./ui";
 import { useAuth } from "@/lib/AuthProvider";
 import { useKitchen } from "@/lib/KitchenProvider";
-import { cleanCover, isOurs, keepOwnCopy, pastedPhoto, savePhoto } from "@/lib/recipePhoto";
+import { findPhoto, isOurs, keepOwnCopy, pastedPhoto, savePhoto } from "@/lib/recipePhoto";
+import { isInstagram } from "@/lib/recipeImport";
 import PhotoCropper from "./PhotoCropper";
 import { CookbookPicker, RecipePhoto, TagPicker } from "./recipes";
 
@@ -43,12 +44,15 @@ export default function RecipeEditor({
   title,
   initial,
   saveLabel,
+  askForPhoto,
   onCancel,
   onSave,
 }: {
   title: string;
   initial: EditorDraft;
   saveLabel: string;
+  /** For a new recipe: ask once before saving it with no photo. */
+  askForPhoto?: boolean;
   onCancel: () => void;
   onSave: (d: EditorDraft) => Promise<void>;
 }) {
@@ -73,29 +77,53 @@ export default function RecipeEditor({
   const [cropping, setCropping] = useState<Blob | null>(null);
   const [canPaste, setCanPaste] = useState(false);
   useEffect(() => setCanPaste(!!navigator.clipboard?.read), []);
-  // Instagram's picture for a video has a play button on it: take that off right away.
-  const [cleaning, setCleaning] = useState(false);
+  // Get the page's photo right away, trying its other pictures when the first won't do. Instagram's loses its play button.
+  const [finding, setFinding] = useState(false);
+  const [found, setFound] = useState<"clean" | "as is" | "none" | null>(null);
+  const [asking, setAsking] = useState(false);
+  /** The photo's address is there, but nothing shows. */
+  const [unseen, setUnseen] = useState(false);
   const shown = useRef(photo);
   shown.current = photo;
   useEffect(() => {
-    const url = r0.image_url;
-    if (!url || !/^https?:/i.test(url) || isOurs(url) || !/(^|\.)instagram\.com$/i.test(hostOf(r0.source_url ?? ""))) return;
+    const first = r0.image_url;
+    const urls = (r0.images?.length ? r0.images : [first]).filter((u): u is string => !!u && /^https?:/i.test(u) && !isOurs(u));
+    if (!urls.length || (first && isOurs(first))) return;
     let gone = false;
-    setCleaning(true);
-    cleanCover(url).then((b) => {
+    const finish = (p: Awaited<ReturnType<typeof findPhoto>>) => {
       if (gone) return;
-      setCleaning(false);
+      gone = true;
+      setFinding(false);
       // Unless another photo was chosen meanwhile.
-      if (!b || shown.current !== url) return;
-      setPicked(b);
-      setPhoto(URL.createObjectURL(b));
-    });
+      if (shown.current !== first) return;
+      setFound(!p ? "none" : p.cleaned ? "clean" : "as is");
+      if (!p) return;
+      setPicked(p.photo);
+      setPhoto(URL.createObjectURL(p.photo));
+    };
+    setFinding(true);
+    findPhoto(urls, isInstagram(r0.source_url)).then(finish);
+    // A slow site shouldn't keep anyone from saving.
+    const timer = setTimeout(() => finish(null), 25_000);
     return () => {
       gone = true;
+      clearTimeout(timer);
     };
-  }, [r0.image_url, r0.source_url]);
-  // When that didn't work, say how to get a clean one.
-  const fromInstagram = /(^|\.)instagram\.com$/i.test(hostOf(link)) && !picked && !(photo && isOurs(photo));
+  }, [r0.image_url, r0.images, r0.source_url]);
+  const insta = isInstagram(link);
+  const hint = finding
+    ? insta
+      ? "Taking the play button off…"
+      : "Getting the photo…"
+    : found === "none" && !picked
+      ? photo && !unseen
+        ? "Splooshly couldn’t save its own copy of this photo, so it may disappear. Add your own to keep one."
+        : "I couldn’t get a photo from that page. Add your own, or a screenshot."
+      : insta && found === "as is"
+        ? "If there’s a play button on it, pause the video on the dish, take a screenshot and add that instead."
+        : insta && !photo
+          ? "For a photo, pause the video on the dish, take a screenshot and add it here. A saved video works too."
+          : null;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -112,6 +140,10 @@ export default function RecipeEditor({
         return setErr("The original link doesn’t look like a web address.");
       }
     }
+    if (askForPhoto && !asking && !picked && (!photo || unseen)) {
+      setErr(null);
+      return setAsking(true);
+    }
     setBusy(true);
     setErr(null);
     try {
@@ -120,8 +152,9 @@ export default function RecipeEditor({
         if (!t) return [];
         return l.from.length && l.from[0].text === t ? l.from : parseIngredientLine(t, l.group);
       });
-      let image_url = photo;
-      if (householdId) image_url = picked ? await savePhoto(picked, householdId) : await keepOwnCopy(photo, householdId);
+      // A photo that doesn't show isn't worth keeping on a new recipe.
+      let image_url = askForPhoto && unseen && !picked ? null : photo;
+      if (householdId && (picked || image_url)) image_url = picked ? await savePhoto(picked, householdId) : await keepOwnCopy(image_url, householdId);
       await onSave({
         recipe: { ...r0, image_url, title: name, servings: servings.trim() || null, total_minutes: Number(minutes) > 0 ? Math.round(Number(minutes)) : null, ingredients, steps: steps.map((s) => s.text.trim()).filter(Boolean), notes, source_url: source, tags },
         cookbookIds: books,
@@ -138,7 +171,7 @@ export default function RecipeEditor({
         Cancel
       </button>
       <h1 className="d m-0 truncate text-[19px] font-extrabold">{title}</h1>
-      <button type="button" onClick={save} disabled={busy || cleaning} className="btn-primary h-11 rounded-[14px] px-[18px] text-[15px]">
+      <button type="button" onClick={save} disabled={busy || finding} className="btn-primary h-11 rounded-[14px] px-[18px] text-[15px]">
         Save
       </button>
     </header>
@@ -150,9 +183,23 @@ export default function RecipeEditor({
           {err}
         </p>
       )}
-      <button type="button" onClick={save} disabled={busy || cleaning} className="btn-primary h-[54px] w-full rounded-[18px] text-base shadow-glow">
-        {busy ? "Saving…" : saveLabel}
-      </button>
+      {asking && !busy ? (
+        <div role="alert" className="flex flex-col gap-2">
+          <p className="m-0 text-center text-[15px] font-bold">This recipe has no photo yet.</p>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => picker.current?.click()} className="btn-primary h-[54px] rounded-[18px] text-base">
+              Add photo
+            </button>
+            <button type="button" onClick={save} className="btn-ghost h-[54px] rounded-[18px] text-base">
+              Save without
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" onClick={save} disabled={busy || finding} className="btn-primary h-[54px] w-full rounded-[18px] text-base shadow-glow">
+          {busy ? "Saving…" : saveLabel}
+        </button>
+      )}
     </>
   );
   const area = "w-full resize-none rounded-2xl border-[1.5px] border-line bg-surface px-3.5 py-3 text-base leading-snug text-ink outline-none focus:border-primary";
@@ -168,13 +215,14 @@ export default function RecipeEditor({
             setPicked(b);
             setPhoto(URL.createObjectURL(b));
             setCropping(null);
+            setAsking(false);
             setErr(null);
           }}
         />
       )}
       <div className="flex flex-col gap-5 px-5 pb-6 pt-2">
         <div className="flex flex-col gap-2">
-          {photo && <RecipePhoto key={photo} recipe={{ title: name, image_url: photo }} className="h-44 w-full rounded-[22px]" />}
+          {(photo || finding || askForPhoto) && <RecipePhoto key={photo ?? "none"} recipe={{ title: name, image_url: photo }} onMissing={setUnseen} className="h-44 w-full rounded-[22px]" />}
           <input ref={picker} type="file" accept="image/*,video/*" className="hidden" aria-label="Recipe photo" onChange={(e) => (setCropping(e.target.files?.[0] ?? null), (e.target.value = ""))} />
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => picker.current?.click()} className="btn-ghost h-11 gap-2 rounded-[14px] px-4 text-[15px]">
@@ -203,8 +251,7 @@ export default function RecipeEditor({
               </button>
             )}
           </div>
-          {cleaning && <p className="m-0 text-[13px] text-muted">Taking the play button off…</p>}
-          {fromInstagram && !cleaning && <p className="m-0 text-[13px] leading-snug text-muted">{photo ? "Instagram puts a play button on its picture. For a clean one, " : "For a photo, "}pause the video on the dish, take a screenshot and add it here. A saved video works too.</p>}
+          {hint && <p className="m-0 text-[13px] leading-snug text-muted">{hint}</p>}
         </div>
         <label className="flex flex-col gap-1.5">
           <span className="lbl">Recipe name</span>
