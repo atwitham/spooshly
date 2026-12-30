@@ -1,0 +1,65 @@
+/** Recipe photos live in Splooshly's own storage, because links to photos on other sites can stop working. */
+import { supabase } from "./supabaseClient";
+
+const BUCKET = "item-photos";
+const isOurs = (url: string) => url.includes(`/storage/v1/object/public/${BUCKET}/`);
+
+async function open(blob: Blob): Promise<{ img: CanvasImageSource; w: number; h: number; done: () => void }> {
+  const url = URL.createObjectURL(blob);
+  const img = new Image();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("Photo couldn’t be opened."));
+      img.src = url;
+    });
+  } catch (e) {
+    URL.revokeObjectURL(url);
+    throw e;
+  }
+  return { img, w: img.naturalWidth, h: img.naturalHeight, done: () => URL.revokeObjectURL(url) };
+}
+
+/** At most 1200 dots on the long side, as a JPEG, so pages stay quick and storage stays small. */
+export async function shrinkPhoto(blob: Blob, max = 1200): Promise<Blob> {
+  const { img, w, h, done } = await open(blob);
+  try {
+    const scale = Math.min(1, max / Math.max(w, h));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Photo couldn’t be opened.");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Photo couldn’t be saved."))), "image/jpeg", 0.85));
+  } finally {
+    done();
+  }
+}
+
+/** Saves an already shrunk photo and returns its address. */
+export async function savePhoto(photo: Blob, householdId: string): Promise<string> {
+  const path = `${householdId}/recipe-${crypto.randomUUID()}.jpg`;
+  const { error } = await supabase.storage.from(BUCKET).upload(path, photo, { cacheControl: "31536000", contentType: "image/jpeg", upsert: false });
+  if (error) throw new Error("The photo didn’t save. Try again.");
+  return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+/** Copies a photo from another site. When the site won't allow it, the original address is kept. */
+export async function keepOwnCopy(url: string | null, householdId: string): Promise<string | null> {
+  if (!url || isOurs(url) || !/^https?:/i.test(url)) return url;
+  try {
+    const { data } = await supabase.auth.getSession();
+    const res = await fetch("/api/recipe/photo", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}` },
+      body: JSON.stringify({ url }),
+    });
+    if (!res.ok) return url;
+    return await savePhoto(await shrinkPhoto(await res.blob()), householdId);
+  } catch {
+    return url;
+  }
+}

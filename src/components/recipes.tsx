@@ -47,6 +47,36 @@ export function RecipePhoto({ recipe, className }: { recipe: Pick<Recipe, "image
   return <img src={recipe.image_url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} className={`bg-soft object-cover ${className}`} />;
 }
 
+/** A cookbook on the shelf. Its cover is a photo from one of its recipes, or its icon when none has one. */
+export function BookTile({ book, count, cover }: { book: Cookbook; count: number; cover: Recipe | null }) {
+  const [bad, setBad] = useState<string | null>(null);
+  const c = bookColor(book.color);
+  const photo = cover?.image_url && cover.image_url !== bad ? cover.image_url : null;
+  return (
+    <Link href={`/recipes/cookbook/${book.id}`} className="relative flex min-h-[118px] w-[134px] flex-none flex-col justify-between overflow-hidden rounded-[22px]" style={{ background: c.tint, color: c.ink }}>
+      {photo ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={photo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(photo)} className="h-[92px] w-full flex-none object-cover" />
+      ) : (
+        <span className="px-3.5 pt-3.5">
+          <BookIcon icon={book.icon} size={26} />
+        </span>
+      )}
+      {photo && (
+        <span className="absolute right-2 top-[74px] flex h-9 w-9 items-center justify-center rounded-full" style={{ background: c.tint }}>
+          <BookIcon icon={book.icon} size={19} />
+        </span>
+      )}
+      <span className={`flex flex-col px-3.5 pb-3.5 ${photo ? "flex-1 pt-3" : "pt-2.5"}`}>
+        <span className={`d line-clamp-2 text-[15px] font-extrabold leading-tight ${photo ? "pr-6" : ""}`}>{book.name}</span>
+        <span className="text-xs font-semibold">
+          {count} recipe{count === 1 ? "" : "s"}
+        </span>
+      </span>
+    </Link>
+  );
+}
+
 export function RecipeRow({ match, href }: { match: RecipeMatch; href?: string }) {
   const { recipe } = match;
   const time = fmtMinutes(recipe.total_minutes);

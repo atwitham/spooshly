@@ -57,6 +57,13 @@ export interface CookbookEntry {
   household_id: string;
 }
 
+/** The photo for a cookbook's cover: a pinned recipe's first, then the best rated, then the newest. */
+export function bookCover(bookId: string, entries: CookbookEntry[], recipes: Recipe[]): Recipe | null {
+  const inside = new Set(entries.filter((e) => e.cookbook_id === bookId).map((e) => e.recipe_id));
+  const rank = (a: Recipe, b: Recipe) => Number(!!b.pinned) - Number(!!a.pinned) || (b.rating ?? 0) - (a.rating ?? 0) || b.created_at.localeCompare(a.created_at);
+  return recipes.filter((r) => inside.has(r.id) && r.image_url).sort(rank)[0] ?? null;
+}
+
 /** Assumed to be in every kitchen until someone edits the list. */
 export const DEFAULT_STAPLES = ["salt", "water", "black pepper"];
 

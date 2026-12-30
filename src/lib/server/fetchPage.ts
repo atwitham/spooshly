@@ -63,7 +63,7 @@ export function checkUrl(input: string): URL {
   return u;
 }
 
-function once(u: URL): Promise<{ status: number; location: string | null; type: string; body: string }> {
+function once(u: URL, accept = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5"): Promise<{ status: number; location: string | null; type: string; body: Buffer; cut: boolean }> {
   return new Promise((resolve, reject) => {
     const mod = u.protocol === "https:" ? https : http;
     const req = mod.get(
@@ -72,7 +72,7 @@ function once(u: URL): Promise<{ status: number; location: string | null; type: 
         lookup: guardedLookup,
         headers: {
           "User-Agent": "Mozilla/5.0 (compatible; Splooshly/1.0; recipe import)",
-          Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+          Accept: accept,
           "Accept-Language": "en-US,en;q=0.9",
           "Accept-Encoding": "gzip, deflate, br",
         },
@@ -84,7 +84,7 @@ function once(u: URL): Promise<{ status: number; location: string | null; type: 
         if (location || status >= 400) {
           res.resume();
           clearTimeout(timer);
-          return resolve({ status, location, type, body: "" });
+          return resolve({ status, location, type, body: Buffer.alloc(0), cut: false });
         }
         const enc = String(res.headers["content-encoding"] ?? "").toLowerCase();
         const stream = enc === "gzip" ? res.pipe(zlib.createGunzip()) : enc === "br" ? res.pipe(zlib.createBrotliDecompress()) : enc === "deflate" ? res.pipe(zlib.createInflate()) : res;
@@ -92,7 +92,7 @@ function once(u: URL): Promise<{ status: number; location: string | null; type: 
         let size = 0;
         const finish = () => {
           clearTimeout(timer);
-          resolve({ status, location: null, type, body: Buffer.concat(chunks).toString(/charset=(iso-8859-1|latin1|windows-1252)/i.test(type) ? "latin1" : "utf8") });
+          resolve({ status, location: null, type, body: Buffer.concat(chunks), cut: size > MAX_BYTES });
         };
         stream.on("data", (c: Buffer) => {
           chunks.push(c);
@@ -137,7 +137,34 @@ export async function fetchPage(input: string): Promise<{ url: string; html: str
     if (r.status === 404 || r.status === 410) throw new PageError("not_found", "That page doesn’t exist any more. Check the link.");
     if (r.status >= 400) throw new PageError("blocked", "That site doesn’t let other apps read its pages.");
     if (r.type && !/html|xml|text\/plain/i.test(r.type)) throw new PageError("not_page", "That link isn’t a web page.");
-    return { url: u.toString(), html: r.body };
+    return { url: u.toString(), html: r.body.toString(/charset=(iso-8859-1|latin1|windows-1252)/i.test(r.type) ? "latin1" : "utf8") };
   }
   throw new PageError("unreachable", "That link kept redirecting. Open it in your browser and copy the final address.");
+}
+
+/** Fetches a recipe's photo with the same guards, so Splooshly can keep its own copy. */
+export async function fetchImage(input: string): Promise<{ type: string; bytes: Buffer }> {
+  let u = checkUrl(input);
+  for (let hop = 0; hop < 5; hop++) {
+    let r;
+    try {
+      r = await once(u, "image/jpeg,image/png,image/webp;q=0.9,image/*;q=0.5");
+    } catch (e) {
+      if (e instanceof PageError && e.code === "bad_url") throw e;
+      throw new PageError("unreachable", "That photo didn’t load.");
+    }
+    if (r.location) {
+      try {
+        u = checkUrl(new URL(r.location, u).toString());
+      } catch {
+        break;
+      }
+      continue;
+    }
+    const type = r.type.split(";")[0].trim().toLowerCase();
+    if (r.status >= 400) throw new PageError(r.status === 404 || r.status === 410 ? "not_found" : "blocked", "That photo can’t be copied.");
+    if (!/^image\/(jpeg|jpg|png|webp|gif|avif)$/.test(type) || r.cut || !r.body.length) throw new PageError("not_page", "That isn’t a photo Splooshly can copy.");
+    return { type, bytes: r.body };
+  }
+  throw new PageError("unreachable", "That photo didn’t load.");
 }
