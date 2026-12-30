@@ -1,5 +1,5 @@
 /** Measures, servings, meal plan and recipe filters. Run with npm test. */
-import { HOUSE_STAPLE, isStaple, plainTags, rate } from "../src/lib/staple";
+import { HOUSE_STAPLE, STAPLE_BOOK, isStaple, plainTags, rate, stapleEntries } from "../src/lib/staple";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseIngredientLine, parseIngredientList } from "../src/lib/ingredients";
@@ -282,4 +282,29 @@ test("how I shop: read safely and said plainly", () => {
   assert.deepEqual(readShop({ by: "x", organic: "close", extra: 99 }), { by: "match", organic: "close", extra: 1 });
   assert.equal(shopLabel({ by: "value", organic: "close", extra: 0.5 }), "Best value, organic if it’s up to 50¢ more");
   assert.equal(shopLabel({ by: "price", organic: "always", extra: 1 }), "Lowest price, organic when there is one");
+});
+
+test("recipes by stars, picked or typed", () => {
+  const r = (id: string, rating: number | null, tags: string[] = []) => ({ ...recipe(id, `Dish ${id}`, ["1 egg"]), rating, tags });
+  const list = [r("s", 5, [HOUSE_STAPLE]), r("5", 5), r("4", 4), r("3", 3), r("2", 2), r("1", 1), r("0", null)].map((x) => ({ recipe: x, items: [], need: [], useSoon: [], ready: false, label: "" }));
+  const ids = (f: Partial<typeof NO_FILTER>) => applyFilter(list, { ...NO_FILTER, ...f }).map((m) => m.recipe.id).join("");
+  assert.equal(ids({ stars: "staple" }), "s");
+  assert.equal(ids({ stars: 5 }), "s5");
+  assert.equal(ids({ stars: 4 }), "s54");
+  assert.equal(ids({ stars: 3 }), "s543");
+  assert.equal(ids({ stars: "low" }), "21");
+  assert.equal(ids({ stars: "none" }), "0");
+  assert.equal(ids({ q: "5 stars" }), "s5");
+  assert.equal(ids({ q: "3 star" }), "3");
+  assert.equal(ids({ q: "6 stars" }), "s");
+  assert.equal(ids({ q: "house staple" }), "s");
+  assert.equal(ids({ q: "dish 4 stars" }), "4");
+});
+
+test("the House Staples book always holds exactly the ones with the sixth star", () => {
+  const a = { ...recipe("a", "Chili", ["1 egg"]), rating: 4, tags: ["Dinner"] };
+  assert.deepEqual(stapleEntries([a]), []);
+  const on = { ...a, ...rate(a, 6) };
+  assert.deepEqual(stapleEntries([on]).map((e) => [e.cookbook_id, e.recipe_id]), [[STAPLE_BOOK.id, "a"]]);
+  assert.deepEqual(stapleEntries([{ ...on, ...rate(on, 4) }]), []);
 });

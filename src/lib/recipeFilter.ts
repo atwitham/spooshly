@@ -2,7 +2,7 @@
 import { coreTokens, titleCase } from "./match";
 import { tokens } from "./normalize";
 import type { Recipe, RecipeMatch } from "./recipes";
-import { isStaple } from "./staple";
+import { HOUSE_STAPLE, isStaple } from "./staple";
 
 export type RecipeSort = "newest" | "az" | "rating" | "quickest" | "fewest";
 export const SORTS: { value: RecipeSort; label: string; short: string }[] = [
@@ -14,6 +14,23 @@ export const SORTS: { value: RecipeSort; label: string; short: string }[] = [
 ];
 export const TIMES = [15, 30, 45, 60];
 
+/** "staple" is the sixth star; 5, 4 and 3 mean that many or more; "low" is 1 or 2; "none" is not rated yet. */
+export type StarFilter = "staple" | 5 | 4 | 3 | "low" | "none";
+export const STARS: { value: StarFilter; label: string; short: string }[] = [
+  { value: "staple", label: `${HOUSE_STAPLE}s`, short: `${HOUSE_STAPLE}s` },
+  { value: 5, label: "5 stars", short: "5 stars" },
+  { value: 4, label: "4 stars or more", short: "4+ stars" },
+  { value: 3, label: "3 stars or more", short: "3+ stars" },
+  { value: "low", label: "1 or 2 stars", short: "1 or 2 stars" },
+  { value: "none", label: "Not rated yet", short: "Not rated" },
+];
+export function hasStars(r: Pick<Recipe, "rating" | "tags">, s: StarFilter): boolean {
+  const staple = isStaple(r);
+  if (s === "staple") return staple;
+  const n = staple ? 5 : r.rating ?? 0;
+  return s === "none" ? n === 0 : s === "low" ? n === 1 || n === 2 : n >= s;
+}
+
 export interface RecipeFilter {
   q: string;
   /** Every one of these has to be in the recipe. */
@@ -21,10 +38,11 @@ export interface RecipeFilter {
   /** Any one of these tags is enough. */
   tags: string[];
   maxMinutes: number | null;
+  stars: StarFilter | null;
   sort: RecipeSort;
 }
-export const NO_FILTER: RecipeFilter = { q: "", ingredients: [], tags: [], maxMinutes: null, sort: "newest" };
-export const isFiltering = (f: RecipeFilter) => !!f.q.trim() || f.ingredients.length > 0 || f.tags.length > 0 || f.maxMinutes !== null;
+export const NO_FILTER: RecipeFilter = { q: "", ingredients: [], tags: [], maxMinutes: null, stars: null, sort: "newest" };
+export const isFiltering = (f: RecipeFilter) => !!f.q.trim() || f.ingredients.length > 0 || f.tags.length > 0 || f.maxMinutes !== null || f.stars !== null;
 
 /** "chicken" finds chicken thighs; "chicken thighs" doesn't find chicken broth. */
 export function hasIngredient(r: Recipe, wanted: string): boolean {
@@ -33,10 +51,15 @@ export function hasIngredient(r: Recipe, wanted: string): boolean {
 }
 
 export function applyFilter(list: RecipeMatch[], f: RecipeFilter): RecipeMatch[] {
-  const words = tokens(f.q);
+  // "5 stars" typed in the search box means the rating.
+  const typed = f.q.match(/\b([1-6])\+?[- ]?stars?\b/i);
+  const words = tokens(typed ? f.q.replace(typed[0], " ") : f.q);
+  const exact = typed ? Number(typed[1]) : null;
   const tags = f.tags.map((t) => t.toLowerCase());
   return list.filter(({ recipe: r }) => {
     if (f.maxMinutes !== null && !(r.total_minutes && r.total_minutes <= f.maxMinutes)) return false;
+    if (f.stars !== null && !hasStars(r, f.stars)) return false;
+    if (exact !== null && (exact === 6 ? !isStaple(r) : (isStaple(r) ? 5 : r.rating ?? 0) !== exact)) return false;
     if (tags.length && !(r.tags ?? []).some((t) => tags.includes(t.toLowerCase()))) return false;
     if (!f.ingredients.every((i) => hasIngredient(r, i))) return false;
     if (!words.length) return true;

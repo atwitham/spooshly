@@ -16,6 +16,7 @@ test("a recipe line becomes a plain product name, with the rest in small print",
     ["1/4 cup chopped scallions", "Green Onions | ¼ cup · chopped"],
     ["500 g beef mince", "Ground Beef | 500 g · recipe says beef mince"],
     ["Zest of 1/2 lemon", "Lemon | 1 · for the zest"],
+    ["Smooth ricotta 375 g", "Smooth Ricotta | 375 g"],
     ["2 large eggs", "Large Eggs | 2"],
   ];
   for (const [line, out] of want) assert.equal(one(line), out, line);
@@ -48,6 +49,7 @@ test("a converted amount keeps the recipe's own beside it", () => {
   assert.equal(showRow(l, "original").small, "500 g · recipe says beef mince");
   // Added before names were tidied.
   assert.equal(showRow({ item_name: "Finely Chopped Fresh Parsley Leaves", quantity_text: "2 tbsp", source: "recipe" }, "us").title, "Fresh Parsley");
+  assert.deepEqual(showRow({ item_name: "Smooth Ricotta 375 G", quantity_text: null, source: "recipe" }, "us"), { title: "Smooth Ricotta", amount: "13 oz", small: "13 oz (375 g)" });
   // Someone's own words stay as typed.
   assert.equal(showRow({ item_name: "Large chopped things", quantity_text: null, source: "manual" }, "us").title, "Large chopped things");
 });
