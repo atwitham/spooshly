@@ -2,15 +2,19 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, ExternalLink, MapPin, Search } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, ExternalLink, MapPin, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { api } from "@/lib/api";
+import { shopLabel } from "@/lib/howIShop";
+import { useHowIShop } from "@/lib/useHowIShop";
 import { type KrogerPick, krogerKey, useKrogerPicks } from "@/lib/krogerPicks";
 import { type KrogerStore, findStoresBy, findStoresHere, locationAllowed, storeLabel } from "@/lib/nearestStore";
 import type { ShoppingListItem } from "@/lib/types";
 import { unitPrice } from "@/lib/unitPrice";
+import { pickForMe, wantsOrganic } from "@/lib/pickForMe";
 import { FullScreen, Segmented, Spinner } from "@/components/ui";
 import DatabaseStep from "@/components/DatabaseStep";
+import HowIShopFields from "@/components/HowIShop";
 import Sheet from "@/components/Sheet";
 
 type Status = { configured: boolean; connected: boolean };
@@ -81,6 +85,75 @@ function KrogerSend() {
       });
   }, [ahead, finder]);
 
+  // One tap that picks a product for everything still open, by the choices in How I shop. "store" waits for a store, since prices need one.
+  const [best, setBest] = useState<"store" | { done: number; total: number } | null>(null);
+  const [bestDone, setBestDone] = useState<{ picked: number; unclear: string[]; failed: number } | null>(null);
+  const running = best !== null && best !== "store";
+  // Asking again for these would find the same, so they're left to choose by hand.
+  const tryable = unpicked.filter((l) => !bestDone?.unclear.includes(krogerKey(l.item_name)));
+  const how = useHowIShop();
+  // Opens by itself once, right after connecting, for someone who hasn't chosen yet.
+  const [asking, setAsking] = useState(params.get("connected") === "1" && !how.chosen);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
+  function startBest() {
+    setBestDone(null);
+    setBest("store");
+    if (!kept.store && !noStore) setStore(true);
+  }
+  async function runBest() {
+    const names = tryable.map((l) => l.item_name);
+    const { shop } = how;
+    const out = { picked: 0, unclear: [] as string[], failed: 0 };
+    let done = 0;
+    setBest({ done, total: names.length });
+    const queue = [...names];
+    // A few at a time, so a long list is quick without flooding Kroger.
+    await Promise.all(
+      [0, 1, 2, 3].map(async () => {
+        for (let name = queue.shift(); name !== undefined && !gone.current; name = queue.shift()) {
+          const f = await finder.find(name);
+          // Organic ones can sit far down Kroger's list, so they get a search of their own.
+          const more = !f.err && wantsOrganic(name, shop, f.list) ? (await finder.find(`organic ${name}`)).list : [];
+          const p = pickForMe(name, [...f.list, ...more.filter((m) => !f.list.some((x) => x.upc === m.upc))], shop);
+          if (p) {
+            kept.pickIfNone(name, { upc: p.upc, description: p.description, size: p.size, price: p.price, auto: JSON.stringify(shop) });
+            out.picked++;
+          } else if (f.err) out.failed++;
+          else out.unclear = [...out.unclear, krogerKey(name)];
+          if (!gone.current) setBest({ done: ++done, total: names.length });
+        }
+      })
+    );
+    if (gone.current) return;
+    setBest(null);
+    setBestDone(out);
+  }
+  const run = useRef(runBest);
+  run.current = runBest;
+  const canRun = best === "store" && !store && (!!kept.store || noStore);
+  useEffect(() => {
+    if (canRun) run.current();
+  }, [canRun]);
+
+  const doneAsking = useCallback(() => setAsking(false), []);
+  // Picks made by other choices are made again. The shopper's own picks and what's already in the cart stay.
+  const now = JSON.stringify(how.shop);
+  const outdated = !asking && best === null && sent === null && items.some((l) => !isSent(l) && (pickFor(l)?.auto ?? now) !== now);
+  const again = useRef(() => {});
+  again.current = () => {
+    kept.dropAuto(items.filter(isSent).map((l) => krogerKey(l.item_name)));
+    startBest();
+  };
+  useEffect(() => {
+    if (outdated) again.current();
+  }, [outdated]);
+
   function askStore(then: ShoppingListItem | null) {
     setPicking(null);
     setNext(then);
@@ -113,6 +186,7 @@ function KrogerSend() {
   const undecided = !kept.store && !noStore;
   const cancelStore = useCallback(() => {
     closeStore();
+    setBest((b) => (b === "store" ? null : b));
     if (undecided) setWalk(null);
   }, [closeStore, undecided]);
 
@@ -144,7 +218,11 @@ function KrogerSend() {
     </header>
   );
   const footer = active ? (
-    ready.length === 0 && unpicked.length > 0 ? (
+    running ? (
+      <button type="button" disabled className="btn-primary h-[54px] w-full rounded-[18px] text-base shadow-glow">
+        Picking {Math.min(best.done + 1, best.total)} of {best.total}…
+      </button>
+    ) : ready.length === 0 && unpicked.length > 0 ? (
       <button type="button" onClick={startWalk} className="btn-primary h-[54px] w-full rounded-[18px] text-base shadow-glow">
         Choose {unpicked.length} product{unpicked.length === 1 ? "" : "s"}
       </button>
@@ -207,7 +285,7 @@ function KrogerSend() {
                 { value: "PICKUP", label: "Pickup" },
               ]}
             />
-            <button type="button" onClick={() => setStore(true)} className="flex min-h-[44px] items-center gap-2 text-left text-sm font-semibold text-muted">
+            <button type="button" onClick={() => setStore(true)} disabled={running} className="flex min-h-[44px] items-center gap-2 text-left text-sm font-semibold text-muted">
               <MapPin size={17} className="flex-none text-primary" aria-hidden />
               {kept.store ? (
                 <span>
@@ -217,17 +295,41 @@ function KrogerSend() {
                 <span className="font-bold text-primary">{finding ? "Finding your nearest store…" : "Choose your store to see its items and prices"}</span>
               )}
             </button>
-            {unpicked.length > 0 && (
+            {bestDone && !running && (
+              <p role="status" className="m-0 flex items-start gap-2.5 rounded-[20px] bg-primary-tint px-4 py-3 text-sm font-semibold leading-snug">
+                {bestDone.picked > 0 && <Check size={18} strokeWidth={3} className="flex-none text-primary" aria-hidden />}
+                <span>
+                  {bestDone.picked > 0 && `Picked ${bestDone.picked} for you. Give ${bestDone.picked === 1 ? "it" : "them"} a look below, and tap Change to swap one. `}
+                  {bestDone.unclear.length > 0 && `${bestDone.unclear.length} had no clear match, so ${bestDone.unclear.length === 1 ? "that one is" : "those are"} yours to choose. `}
+                  {bestDone.failed > 0 && `Kroger didn’t answer for ${bestDone.failed}. Try again in a moment.`}
+                </span>
+              </p>
+            )}
+            {!running && (unpicked.length > 0 || bestDone) && (
+              <button type="button" onClick={() => setAsking(true)} className="flex min-h-[44px] items-center gap-2 text-left text-sm font-semibold text-muted">
+                <SlidersHorizontal size={17} className="flex-none text-primary" aria-hidden />
+                <span>
+                  How I shop: {shopLabel(how.shop).toLowerCase()} · <span className="font-bold text-primary">Change</span>
+                </span>
+              </button>
+            )}
+            {unpicked.length > 0 && !running && (
               <>
-                <button type="button" onClick={startWalk} className="flex min-h-[60px] items-center gap-3 rounded-[20px] bg-primary-tint py-2 pl-4 pr-2 text-left active:opacity-80">
-                  <span className="min-w-0 flex-1 text-[15px] font-bold leading-snug">
-                    {unpicked.length === 1 ? "1 item needs a product" : `${unpicked.length} items need a product`}
-                  </span>
-                  <span className="btn-primary h-11 flex-none gap-1 pl-4 pr-3 text-[15px]">
-                    Choose
-                    <ChevronRight size={18} aria-hidden />
-                  </span>
-                </button>
+                <div className="flex flex-col gap-2.5 rounded-[20px] bg-primary-tint p-3">
+                  <span className="px-1 pt-0.5 text-[15px] font-bold leading-snug">{unpicked.length === 1 ? "1 item needs a product" : `${unpicked.length} items need a product`}</span>
+                  <div className="flex gap-2">
+                    {tryable.length > 0 && (
+                      <button type="button" onClick={startBest} className="btn-primary h-12 flex-1 gap-1.5 px-3 text-[15px]">
+                        <Sparkles size={17} className="flex-none" aria-hidden />
+                        Pick for me
+                      </button>
+                    )}
+                    <button type="button" onClick={startWalk} className={`${tryable.length ? "btn-ghost" : "btn-primary"} h-12 flex-1 gap-1 px-3 text-[15px]`}>
+                      {unpicked.length === 1 ? "Choose it" : "One by one"}
+                      <ChevronRight size={18} className="flex-none" aria-hidden />
+                    </button>
+                  </div>
+                </div>
                 <p className="m-0 text-[13px] leading-snug text-muted">Splooshly forgets your picks when you close it, because Kroger asks apps not to keep them.</p>
               </>
             )}
@@ -280,6 +382,7 @@ function KrogerSend() {
                         <span className="min-w-0 flex-1 text-[13px] leading-snug">
                           {pick.description}
                           {pick.size ? ` · ${pick.size}` : ""}
+                          {pick.auto && <span className="block text-xs text-muted">Picked for you</span>}
                         </span>
                         {pick.price ? <span className="flex-none text-[15px] font-bold">{money(pick.price)}</span> : null}
                         <span className="flex-none text-[13px] font-bold text-primary">Change</span>
@@ -305,6 +408,20 @@ function KrogerSend() {
           </>
         )}
       </div>
+      {asking && active && !store && (
+        <Sheet
+          title="How I shop"
+          onClose={doneAsking}
+          footer={
+            <button type="button" onClick={doneAsking} className="btn-primary h-[52px] w-full text-base">
+              Done
+            </button>
+          }
+        >
+          <p className="m-0 mb-3 text-sm leading-snug text-muted">Pick for me goes by this. It’s yours alone, and you can change it here or in Settings anytime.</p>
+          <HowIShopFields {...how} />
+        </Sheet>
+      )}
       {picking && (
         <PickSheet
           item={picking}
@@ -343,7 +460,7 @@ function KrogerSend() {
             closeStore();
           }}
           onSkip={
-            (next || walk) && undecided
+            (next || walk || best) && undecided
               ? () => {
                   setNoStore(true);
                   if (next) setPicking(next);
@@ -465,7 +582,7 @@ function Products({ item, store, finder, order, onOrder, chosen, onPick, onStore
   const [found, setFound] = useState<Found | null>(() => finder.peek(item.item_name) ?? null);
   const [tapped, setTapped] = useState<string | null>(null);
   const opened = useRef(Date.now());
-  const list = found?.list;
+  const list = found?.list.slice(0, 12);
   const priced = list?.some((p) => p.price !== null);
   const shown = order === "price" && priced ? [...list!].sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity)) : list;
   useEffect(() => {

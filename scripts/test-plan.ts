@@ -5,6 +5,8 @@ import test from "node:test";
 import { parseIngredientLine, parseIngredientList } from "../src/lib/ingredients";
 import { convertText, readYield, showIngredient, stepYield, stepsNameAmounts, yieldLabel } from "../src/lib/measures";
 import { cookedItems, takeFrom, timersIn } from "../src/lib/cook";
+import { DEFAULT_SHOP, type HowIShop, readShop, shopLabel } from "../src/lib/howIShop";
+import { costsMore, pickForMe, wantsOrganic } from "../src/lib/pickForMe";
 import { mealsOn, planDays, planNeeds } from "../src/lib/plan";
 import { NO_FILTER, allTags, applyFilter, commonIngredients, sortRecipes } from "../src/lib/recipeFilter";
 import { recipeFromHtml } from "../src/lib/recipeImport";
@@ -234,4 +236,50 @@ test("the sixth star makes a house staple and leaves other ratings and tags alon
   assert.deepEqual(rate(on, 5), r(5, ["Dinner"]));
   assert.deepEqual(rate(on, 2), r(2, ["Dinner"]));
   assert.deepEqual(plainTags(on.tags), ["Dinner"]);
+});
+
+const shelf = (...rows: [string, string | null, number | null][]) => rows.map(([description, size, price], i) => ({ upc: `u${i}`, description, size, price }));
+const picks = (name: string, found: ReturnType<typeof shelf>, shop: Partial<HowIShop> = {}) => pickForMe(name, found, { ...DEFAULT_SHOP, ...shop })?.description ?? null;
+
+test("pick for me: the same food only", () => {
+  const milk = shelf(["Kroger® Chocolate Milk", "1 pt", 1.29], ["Silk® Almond Milk", "64 fl oz", 3.49], ["Kroger® 2% Reduced Fat Milk", "1 gal", 2.99], ["Kroger® Vitamin D Whole Milk", "1/2 gal", 1.79], ["Simple Truth Organic® Whole Milk", "1/2 gal", 3.99], ["Kroger® 1% Milk", "1 gal", null]);
+  assert.equal(picks("Milk", milk), "Kroger® 2% Reduced Fat Milk");
+  assert.equal(picks("Milk", milk, { by: "price" }), "Kroger® Vitamin D Whole Milk");
+  assert.equal(picks("Milk", milk, { by: "value" }), "Kroger® 2% Reduced Fat Milk");
+  assert.equal(picks("Whole milk", milk, { by: "value" }), "Kroger® Vitamin D Whole Milk");
+  assert.equal(picks("Almond milk", milk), "Silk® Almond Milk");
+  assert.equal(picks("Oat milk", milk), null);
+  assert.equal(picks("Bananas", shelf(["Kroger® Banana Chips", "6 oz", 0.99], ["Fresh Banana", "1 each", 0.25], ["Organic Bananas", "1 lb", 0.79]), { by: "price" }), "Fresh Banana");
+  assert.equal(picks("Garlic", shelf(["Kroger® Garlic Powder", "3 oz", 1], ["Garlic Bulb", "1 ct", 0.79], ["Fresh Garlic", "3 ct", 1.99], ["Peeled Garlic", "6 oz", 2.99]), { by: "price" }), "Garlic Bulb");
+  assert.equal(picks("Chicken", shelf(["Purina® Chicken Dog Food", "4 lb", 5], ["Kroger® Chicken Breasts", "3 lb", 9]), { by: "price" }), "Kroger® Chicken Breasts");
+  assert.equal(picks("Boneless Chicken Breast", shelf(["Split Chicken Breast", "3 lb", 4], ["Kroger® Boneless Skinless Chicken Breasts", "3 lb", 9]), { by: "price" }), "Kroger® Boneless Skinless Chicken Breasts");
+  // "cheese" is on nearly every Cheddar, so it doesn't make it another food.
+  assert.equal(picks("Cheddar", shelf(["Kroger® Sharp Cheddar Cheese", "8 oz", 2.5], ["Tillamook® Cheddar Cheese", "8 oz", 4], ["Cheddar Bratwurst", "14 oz", 2]), { by: "price" }), "Kroger® Sharp Cheddar Cheese");
+  assert.equal(picks("Toilet Paper", shelf(["Charmin® Ultra Soft Bathroom Tissue", "12 ct", 14.99])), "Charmin® Ultra Soft Bathroom Tissue");
+  assert.equal(picks("Milk", []), null);
+});
+
+test("pick for me: organic, and organic at a small difference", () => {
+  const eggs = shelf(["Kroger® Large White Eggs", "12 ct", 2.49], ["Simple Truth Organic® Large Brown Eggs", "12 ct", 3.99], ["Vital Farms® Organic Large Eggs", "12 ct", 6.99]);
+  assert.equal(picks("Eggs", eggs, { by: "price" }), "Kroger® Large White Eggs");
+  assert.equal(picks("Eggs", eggs, { by: "price", organic: "always" }), "Simple Truth Organic® Large Brown Eggs");
+  assert.equal(picks("Eggs", eggs, { by: "price", organic: "close", extra: 1 }), "Kroger® Large White Eggs");
+  assert.equal(picks("Eggs", eggs, { by: "price", organic: "close", extra: 2 }), "Simple Truth Organic® Large Brown Eggs");
+  // A half gallon at 70¢ more is really twice the milk's price.
+  const milk = shelf(["Kroger® Milk", "1 gal", 2.79], ["Simple Truth Organic® Milk", "1/2 gal", 3.49]);
+  assert.equal(picks("Milk", milk, { organic: "close", extra: 1 }), "Kroger® Milk");
+  assert.equal(costsMore(milk[0], milk[1])?.toFixed(2), "4.19");
+  // Without prices "a little more" can't be judged.
+  assert.equal(picks("Milk", shelf(["Kroger® Milk", "1 gal", null], ["Organic Milk", "1 gal", null]), { organic: "close" }), "Kroger® Milk");
+  assert.equal(wantsOrganic("Milk", { ...DEFAULT_SHOP, organic: "always" }, [milk[0]]), true);
+  assert.equal(wantsOrganic("Milk", { ...DEFAULT_SHOP, organic: "always" }, milk), false);
+  assert.equal(wantsOrganic("Paper Towels", { ...DEFAULT_SHOP, organic: "always" }, []), false);
+  assert.equal(wantsOrganic("Milk", DEFAULT_SHOP, []), false);
+});
+
+test("how I shop: read safely and said plainly", () => {
+  assert.deepEqual(readShop(undefined), DEFAULT_SHOP);
+  assert.deepEqual(readShop({ by: "x", organic: "close", extra: 99 }), { by: "match", organic: "close", extra: 1 });
+  assert.equal(shopLabel({ by: "value", organic: "close", extra: 0.5 }), "Best value, organic if it’s up to 50¢ more");
+  assert.equal(shopLabel({ by: "price", organic: "always", extra: 1 }), "Lowest price, organic when there is one");
 });

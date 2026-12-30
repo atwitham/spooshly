@@ -58,6 +58,8 @@ The button on the shopping list appears once these are set:
 3. On each phone, tap **Send to Kroger** and sign in to Kroger once.
 4. To see whether Kroger accepts the keys, open `/api/kroger/check` on your app address. `stores`, `products`, `prices` and `pictures` should all say `true`. Kroger sends prices only for a chosen store, so `pricesWithoutStore` is `false`.
 
+**Pick for me** chooses a product for every item on the list by each person's own **How I shop** choices (closest match, lowest price or best value, and organic). They're set in Settings › Stores and kept with that person's sign-in. Items with no clear match stay open. The rules are in `src/lib/pickForMe.ts`.
+
 Kroger's public API can add to a cart, but it can't read the cart or place an order. Kroger's [acceptable-use rules](https://developer.kroger.com/documentation/public/getting-started/acceptable-use) don't allow storing product picks, cart contents or a shopper's location, so those stay on the phone and are gone when the app is closed (`src/lib/krogerPicks.ts`). The `kroger_items` table and the `kroger_*` columns from the December script are unused.
 
 ## Cost
