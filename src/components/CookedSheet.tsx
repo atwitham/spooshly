@@ -7,7 +7,7 @@ import { useKitchen } from "@/lib/KitchenProvider";
 import { type CookedItem, cookStep, cookedItems, extraItem, takeFrom } from "@/lib/cook";
 import { todayISO } from "@/lib/dates";
 import { logCooked } from "@/lib/db";
-import { changeMeal } from "@/lib/extras";
+import { changeMeal, dropMeal, planMeal } from "@/lib/extras";
 import { readYield } from "@/lib/measures";
 import { type Recipe, checkRecipe } from "@/lib/recipes";
 import type { Unit } from "@/lib/types";
@@ -44,11 +44,16 @@ export default function CookedSheet({ recipe, times: t0, mealId, onClose, onDone
       const used = list.filter((i) => i.used > 0);
       const takes = used.flatMap((i) => takeFrom(k.packages, i.product, i.used, i.unit).map((t) => ({ ...t, product: i.product })));
       const undo = await logCooked(takes, user?.id ?? null);
-      if (meal) await changeMeal(meal.id, { cooked_at: new Date().toISOString() });
+      // Cooked without being planned: it goes on today, so the plan and Choose for me know about it.
+      const planned = k.extras.planReady;
+      const cookedId = meal ? meal.id : planned ? await planMeal(recipe.household_id, recipe.id, todayISO(), times, user?.id ?? null) : null;
+      const cooked_at = new Date().toISOString();
+      if (cookedId) await changeMeal(cookedId, { cooked_at });
       await k.reload();
       k.toast(used.length ? `Kitchen updated: ${used.length} item${used.length === 1 ? "" : "s"} used` : "Marked as cooked", async () => {
         await undo();
         if (meal) await changeMeal(meal.id, { cooked_at: null });
+        else if (cookedId) await dropMeal(cookedId);
       });
       onClose();
       onDone?.();

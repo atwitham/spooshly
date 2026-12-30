@@ -137,6 +137,12 @@ export async function changeMeal(id: string, change: Partial<Pick<PlannedMeal, "
   if (error) throw error;
 }
 
+/** Takes a meal straight off again, for undoing. */
+export async function dropMeal(id: string) {
+  const { error } = await supabase.from("planned_meals").delete().eq("id", id);
+  if (error) throw error;
+}
+
 /** Takes a meal off the plan; the returned function puts it back. */
 export async function removeMeal(meal: PlannedMeal): Promise<() => Promise<void>> {
   const { error } = await supabase.from("planned_meals").delete().eq("id", meal.id);
