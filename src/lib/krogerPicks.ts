@@ -13,6 +13,8 @@ export interface KrogerPick {
   size: string | null;
   /** At the chosen store, when it was picked. */
   price?: number | null;
+  /** Picked by "Pick for me", not by the shopper: the How I shop choices it went by. */
+  auto?: string;
 }
 interface Kept {
   picks: Record<string, KrogerPick>;
@@ -29,6 +31,15 @@ function read(): Kept {
     return { ...NONE, ...(JSON.parse(sessionStorage.getItem(KEY) ?? "{}") as Partial<Kept>) };
   } catch {
     return NONE;
+  }
+}
+
+/** Disconnected from another screen: what was picked goes too. */
+export function forgetKroger() {
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    // Nothing was kept.
   }
 }
 
@@ -56,6 +67,10 @@ export function useKrogerPicks() {
     ...kept,
     suggestStore,
     pick: (itemName: string, p: KrogerPick) => save((k) => ({ ...k, picks: { ...k.picks, [krogerKey(itemName)]: p } })),
+    // Only where nothing is chosen yet, so it never replaces the shopper's own choice.
+    pickIfNone: (itemName: string, p: KrogerPick) => save((k) => (k.picks[krogerKey(itemName)] ? k : { ...k, picks: { ...k.picks, [krogerKey(itemName)]: p } })),
+    // New choices in How I shop: what was picked by the old ones is picked again.
+    dropAuto: (keep: string[]) => save((k) => ({ ...k, picks: Object.fromEntries(Object.entries(k.picks).filter(([n, p]) => !p.auto || keep.includes(n))) })),
     markSent: (ids: string[]) => save((k) => ({ ...k, sent: Array.from(new Set([...k.sent, ...ids])) })),
     // Prices belong to the store they came from, so another store clears them.
     chooseStore: (store: Kept["store"]) =>

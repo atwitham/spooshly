@@ -21,15 +21,20 @@ const UNITS: Record<string, [number, "oz" | "fl oz" | "each"]> = {
   ea: [1, "each"],
 };
 
-export function unitPrice(price: number | null, size: string | null): string | null {
+/** Price per ounce, fluid ounce or piece, as a number. */
+export function perUnit(price: number | null, size: string | null): { each: number; unit: "oz" | "fl oz" | "each"; amount: number } | null {
   const m = size?.trim().toLowerCase().match(/^(\d+(?:\.\d+)?|\d*\.\d+|\d+\/\d+)\s*(fl\.?\s*oz|[a-z]+)\.?$/);
   if (!price || !m) return null;
   const [a, b] = m[1].split("/").map(Number);
   const unit = UNITS[m[2].replace(/^fl\.?\s*oz$/, "fl oz")];
   const amount = (b ? a / b : a) * (unit?.[0] ?? 0);
+  return unit && amount ? { each: price / amount, unit: unit[1], amount } : null;
+}
+
+export function unitPrice(price: number | null, size: string | null): string | null {
+  const u = perUnit(price, size);
   // One of something: the unit price is just the price.
-  if (!unit || !amount || (unit[1] === "each" && amount === 1)) return null;
-  const each = price / amount;
-  const money = each < 1 ? `${(each * 100).toFixed(1).replace(/\.0$/, "")}¢` : `$${each.toFixed(2)}`;
-  return unit[1] === "each" ? `${money} each` : `${money} per ${unit[1]}`;
+  if (!u || (u.unit === "each" && u.amount === 1)) return null;
+  const money = u.each < 1 ? `${(u.each * 100).toFixed(1).replace(/\.0$/, "")}¢` : `$${u.each.toFixed(2)}`;
+  return u.unit === "each" ? `${money} each` : `${money} per ${u.unit}`;
 }

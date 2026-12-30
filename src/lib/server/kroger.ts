@@ -122,7 +122,7 @@ interface KProduct {
 
 /** Products for a search, in the shape the app shows. Null when Kroger doesn't answer. */
 export async function findProducts(term: string, location = "") {
-  const params: Record<string, string> = { "filter.term": term, "filter.limit": "12" };
+  const params: Record<string, string> = { "filter.term": term, "filter.limit": "24" };
   if (/^[A-Za-z0-9]{8}$/.test(location)) params["filter.locationId"] = location;
   const data = await krogerGet<{ data?: KProduct[] }>("/v1/products", params);
   if (!data) return null;
