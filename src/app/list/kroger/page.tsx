@@ -10,7 +10,9 @@ import { useHowIShop } from "@/lib/useHowIShop";
 import { type KrogerPick, krogerKey, useKrogerPicks } from "@/lib/krogerPicks";
 import { type KrogerStore, findStoresBy, findStoresHere, locationAllowed, storeLabel } from "@/lib/nearestStore";
 import type { ShoppingListItem } from "@/lib/types";
+import { showRow } from "@/lib/shopName";
 import { unitPrice } from "@/lib/unitPrice";
+import { useMeasures } from "@/lib/useMeasures";
 import { pickForMe, wantsOrganic } from "@/lib/pickForMe";
 import { FullScreen, Segmented, Spinner } from "@/components/ui";
 import DatabaseStep from "@/components/DatabaseStep";
@@ -46,7 +48,18 @@ function KrogerSend() {
     check();
   }, [check]);
 
-  const items = useMemo(() => k.list.filter((l) => !l.checked), [k.list]);
+  const { measures } = useMeasures();
+  // Plain names find the right products; amounts and the rest are small print.
+  const items = useMemo(
+    () =>
+      k.list
+        .filter((l) => !l.checked)
+        .map((l) => {
+          const r = showRow(l, measures);
+          return { ...l, item_name: r.title, quantity_text: r.small || null };
+        }),
+    [k.list, measures]
+  );
   const pickFor = (l: ShoppingListItem): KrogerPick | undefined => kept.picks[krogerKey(l.item_name)];
   // Things already sent start unticked, since Kroger's cart can't be read back.
   const get = (l: ShoppingListItem) => state[l.id] ?? { on: !kept.sent.includes(l.id), qty: 1 };

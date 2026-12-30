@@ -57,6 +57,8 @@ const CUP_GRAMS: [RegExp, number][] = [
 ];
 const LIQUID = /\b(?:water|milk|buttermilk|cream|half and half|half-and-half|broth|stock|wine|beer|juice|oil|vinegar|coffee|soda|cider)\b(?! cheese)/;
 
+export const isLiquid = (food: string) => LIQUID.test(food.toLowerCase());
+
 export function cupGrams(food: string): number | null {
   const f = food.toLowerCase().replace(/\([^)]*\)/g, " ");
   // Only the food itself counts, not what's said about it later.

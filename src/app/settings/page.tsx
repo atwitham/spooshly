@@ -13,6 +13,7 @@ import { downloadCsv } from "@/lib/download";
 import { BackButton } from "@/components/ui";
 import FreezerSpace from "@/components/FreezerSpace";
 import Household from "@/components/Household";
+import Measurements from "@/components/Measurements";
 import Stores from "@/components/Stores";
 
 const row = "flex min-h-[60px] items-center gap-3.5 border-t border-divider px-4 py-2.5 first:border-t-0";
@@ -104,6 +105,8 @@ export default function SettingsPage() {
             </label>
           </div>
         </section>
+
+        <Measurements />
 
         <Stores />
 

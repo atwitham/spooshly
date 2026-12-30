@@ -12,7 +12,12 @@ import { findExact } from "@/lib/normalize";
 import { type Category, type Product, type ShoppingListItem, type Unit, UNITS, categoryMeta } from "@/lib/types";
 import { fmtNum, fromBase, toBase, unitKind } from "@/lib/units";
 import { parseDay, todayISO } from "@/lib/dates";
-import { Spinner } from "@/components/ui";
+import { Segmented, Spinner } from "@/components/ui";
+import { parseIngredientLine } from "@/lib/ingredients";
+import { guessCategory } from "@/lib/match";
+import type { Measures } from "@/lib/measures";
+import { hasOther, readAmount, showRow, typedItem } from "@/lib/shopName";
+import { MEASURES, useMeasures } from "@/lib/useMeasures";
 import { api } from "@/lib/api";
 import ProductCombobox from "@/components/ProductCombobox";
 
@@ -24,20 +29,23 @@ function nextTrip(lastTrip: string | null, every: number) {
 }
 
 /** Pre-fill size/unit for a checked list item. */
-function prefill(item: ShoppingListItem, product: Product | undefined): { size: string; unit: Unit; count: number } {
-  const m = item.quantity_text?.match(/^\s*(\d+(?:\.\d+)?)\s*(oz|lb|g|kg|ml|l)?\b/i);
+function prefill(amount: string | null, product: Product | undefined): { size: string; unit: Unit; count: number } {
+  const a = amount ? readAmount(amount) : null;
+  const sized = a?.unit && (UNITS as readonly string[]).includes(a.unit) ? (a.unit as Unit) : null;
+  // "2 cups" and "3 cloves" say how much to use, not how many to buy.
+  const n = a && (sized || (!a.unit && !a.rest)) ? a.n : null;
   if (product?.default_package_size) {
     const size = fmtNum(fromBase(product.default_package_size, product.display_unit));
     let count = 1;
-    if (m && m[2] && unitKind(m[2].toLowerCase()) === product.unit_kind) {
-      count = Math.max(1, Math.round(toBase(Number(m[1]), m[2].toLowerCase()) / product.default_package_size));
-    } else if (m && !m[2] && product.unit_kind === "count") {
-      count = Math.max(1, Math.round(Number(m[1]) / product.default_package_size));
+    if (n && sized && unitKind(sized) === product.unit_kind) {
+      count = Math.max(1, Math.round(toBase(n, sized) / product.default_package_size));
+    } else if (n && !sized && product.unit_kind === "count") {
+      count = Math.max(1, Math.round(n / product.default_package_size));
     }
     return { size, unit: product.display_unit, count };
   }
-  if (m && m[2]) return { size: m[1], unit: m[2].toLowerCase() as Unit, count: 1 };
-  if (m) return { size: product?.unit_kind === "count" || !product ? m[1] : "1", unit: product?.display_unit ?? "count", count: 1 };
+  if (n && sized && (!product || unitKind(sized) === product.unit_kind)) return { size: fmtNum(n), unit: sized, count: 1 };
+  if (n && !sized) return { size: product?.unit_kind === "count" || !product ? fmtNum(n) : "1", unit: product?.display_unit ?? "count", count: 1 };
   return { size: "1", unit: product?.display_unit ?? "count", count: 1 };
 }
 
@@ -61,15 +69,28 @@ export default function ShoppingListPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [k.ctx, k.list, k.dismissed]
   );
-  const items = useMemo(() => [...k.list].sort((a, b) => Number(a.checked) - Number(b.checked) || (a.created_at < b.created_at ? -1 : 1)), [k.list]);
-  const checked = k.list.filter((l) => l.checked);
+  const { measures, change: setMeasures, chosen } = useMeasures();
+  // The food is the name; the amount, in the units they shop in, and the rest go in small print.
+  const items = useMemo(
+    () =>
+      [...k.list]
+        .sort((a, b) => Number(a.checked) - Number(b.checked) || (a.created_at < b.created_at ? -1 : 1))
+        .map((l) => ({ ...l, ...showRow(l, measures) })),
+    [k.list, measures]
+  );
+  const checked = items.filter((l) => l.checked);
 
   async function add(name: string, product: Product | null, source: "manual" | "suggested" = "manual", qty: string | null = null) {
     if (!householdId || !name.trim()) return;
-    const p = product ?? findExact(name, k.products) ?? null;
-    const category: Category = p?.category ?? "other";
-    const qtyText = qty ?? (p?.default_package_size ? qtyLabel(p, p.default_package_size) : null);
-    await addToList(householdId, { name: p?.name ?? name.trim(), category, productId: p?.id ?? null, quantityText: qtyText, source }, user?.id ?? null);
+    // "2 lbs ground beef" goes on as Ground Beef, with the 2 lb in small print.
+    const split = product || qty || findExact(name, k.products) ? null : typedItem(name, parseIngredientLine(name));
+    const known = split && findExact(split.name, k.products);
+    // Without a unit it may be a name of its own, like 7 Up, so only food they have is split.
+    const typed = split?.sure || known ? split : null;
+    const p = product ?? findExact(name, k.products) ?? known ?? null;
+    const category: Category = p?.category ?? (typed?.quantityText ? guessCategory(typed.name) : "other");
+    const qtyText = qty ?? typed?.quantityText ?? (p?.default_package_size ? qtyLabel(p, p.default_package_size) : null);
+    await addToList(householdId, { name: p?.name ?? typed?.name ?? name.trim(), category, productId: p?.id ?? null, quantityText: qtyText, source }, user?.id ?? null);
     setQ("");
     await k.reload();
   }
@@ -81,7 +102,7 @@ export default function ShoppingListPage() {
 
   function openReview() {
     const r: Record<string, { size: string; unit: Unit; count: number }> = {};
-    checked.forEach((it) => (r[it.id] = prefill(it, k.productById(it.product_id))));
+    checked.forEach((it) => (r[it.id] = prefill(it.amount, k.productById(it.product_id))));
     setReview(r);
   }
 
@@ -93,15 +114,15 @@ export default function ShoppingListPage() {
         const v = review[it.id];
         const size = Number(v.size.replace(",", "."));
         if (!(size > 0)) continue;
-        let product = k.productById(it.product_id) ?? findExact(it.item_name, k.products) ?? null;
-        if (!product) product = await ensureProduct(householdId, it.item_name, it.category, v.unit);
+        let product = k.productById(it.product_id) ?? findExact(it.title, k.products) ?? null;
+        if (!product) product = await ensureProduct(householdId, it.title, it.category, v.unit);
         const shelf =
           categoryMeta(product.category).dateKind === "expires" ? product.default_shelf_life_days ?? categoryMeta(product.category).shelfLifeDays : null;
         await addPackages({
           householdId,
           userId: user?.id ?? null,
           product,
-          typedName: it.item_name,
+          typedName: it.title,
           category: product.category,
           size,
           unit: v.unit,
@@ -212,6 +233,14 @@ export default function ShoppingListPage() {
               {items.length === 0 ? (
                 <div className="card p-5 text-center text-sm text-muted">Nothing on the list. Add something above, or tap Add on a suggestion.</div>
               ) : (
+                <>
+                {!chosen && k.list.some(hasOther) && (
+                  <div className="flex flex-col gap-2.5 rounded-[20px] bg-primary-tint p-3">
+                    <span className="px-1 pt-0.5 text-[15px] font-bold leading-snug">Which units do you shop in?</span>
+                    <Segmented<Measures> label="Units you shop in" value={measures} onChange={setMeasures} options={MEASURES} />
+                    <span className="px-1 text-[13px] leading-snug text-[#2E4A3B]">Recipes and lists follow your choice. Change it anytime in Settings.</span>
+                  </div>
+                )}
                 <div className="card overflow-hidden py-1">
                   {items.map((it) => {
                     const meta = categoryMeta(it.category);
@@ -220,22 +249,22 @@ export default function ShoppingListPage() {
                         <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3.5">
                           <input type="checkbox" checked={it.checked} onChange={() => toggle(it)} className="m-0 h-6 w-6 flex-none accent-primary" />
                           <span className="flex min-w-0 flex-1 flex-col">
-                            <span className={`text-base font-bold ${it.checked ? "text-muted line-through" : ""}`}>{it.item_name}</span>
+                            <span className={`text-base font-bold ${it.checked ? "text-muted line-through" : ""}`}>{it.title}</span>
                             <span className="text-[13px] text-muted">
-                              {meta.label}
-                              {it.quantity_text ? ` · ${it.quantity_text}` : ""}
+                              {it.small || meta.label}
                               {it.source === "suggested" ? " · suggested" : it.source === "recipe" ? " · for a recipe" : ""}
                             </span>
                           </span>
                         </label>
                         <span className="h-3 w-3 flex-none rounded-full" style={{ background: meta.tint }} aria-hidden />
-                        <button type="button" aria-label={`Remove ${it.item_name}`} onClick={async () => (await removeFromList(it.id), await k.reload())} className="flex h-11 w-11 flex-none items-center justify-center rounded-xl text-muted">
+                        <button type="button" aria-label={`Remove ${it.title}`} onClick={async () => (await removeFromList(it.id), await k.reload())} className="flex h-11 w-11 flex-none items-center justify-center rounded-xl text-muted">
                           <X size={18} aria-hidden />
                         </button>
                       </div>
                     );
                   })}
                 </div>
+                </>
               )}
             </section>
 
@@ -263,21 +292,21 @@ export default function ShoppingListPage() {
                       const set = (patch: Partial<typeof v>) => setReview((r) => ({ ...r!, [it.id]: { ...r![it.id], ...patch } }));
                       return (
                         <div key={it.id} className="flex flex-col gap-2 rounded-[18px] bg-surface p-3">
-                          <div className="font-bold">{it.item_name}</div>
+                          <div className="font-bold">{it.title}</div>
                           <div className="grid grid-cols-[1fr_1fr_auto] gap-2">
                             <input
-                              aria-label={`${it.item_name} size`}
+                              aria-label={`${it.title} size`}
                               className="fld !h-12"
                               inputMode="decimal"
                               value={v.size}
                               onChange={(e) => set({ size: e.target.value.replace(/[^0-9.,]/g, "") })}
                             />
-                            <select aria-label={`${it.item_name} unit`} className="fld !h-12" value={v.unit} onChange={(e) => set({ unit: e.target.value as Unit })}>
+                            <select aria-label={`${it.title} unit`} className="fld !h-12" value={v.unit} onChange={(e) => set({ unit: e.target.value as Unit })}>
                               {UNITS.filter((u) => !product || unitKind(u) === product.unit_kind).map((u) => (
                                 <option key={u}>{u}</option>
                               ))}
                             </select>
-                            <div className="flex h-12 items-center rounded-2xl bg-ink px-1 text-white" role="group" aria-label={`${it.item_name} packages`}>
+                            <div className="flex h-12 items-center rounded-2xl bg-ink px-1 text-white" role="group" aria-label={`${it.title} packages`}>
                               <button type="button" aria-label="Fewer packages" onClick={() => set({ count: Math.max(1, v.count - 1) })} className="h-11 w-8 text-xl text-accent">
                                 −
                               </button>

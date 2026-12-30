@@ -9,8 +9,9 @@ import { useKitchen } from "@/lib/KitchenProvider";
 import { addToList } from "@/lib/db";
 import { createCookbook } from "@/lib/extras";
 import { guessCategory, titleCase } from "@/lib/match";
-import { type Cookbook, type IngredientStatus, type Recipe, type RecipeMatch, fmtMinutes, listLabel } from "@/lib/recipes";
-import { type Measures, type Yield, stepYield, yieldLabel } from "@/lib/measures";
+import { type Cookbook, type IngredientStatus, type Recipe, type RecipeMatch, fmtMinutes } from "@/lib/recipes";
+import { shopRows } from "@/lib/shopName";
+import { type Yield, stepYield, yieldLabel } from "@/lib/measures";
 import { cleanTag } from "@/lib/recipeImport";
 import { isOurs } from "@/lib/links";
 import { SUGGESTED_TAGS, allTags } from "@/lib/recipeFilter";
@@ -148,20 +149,13 @@ export function RecipeRow({ match, href }: { match: RecipeMatch; href?: string }
 export function useAddIngredients() {
   const { householdId, user } = useAuth();
   const k = useKitchen();
-  const [measures] = useMeasures();
   return async (items: IngredientStatus[]) => {
     if (!householdId) return 0;
-    let n = 0;
-    for (const i of items) {
-      if (i.onList) continue;
-      const name = i.product?.name ?? titleCase(i.ingredient.name.replace(/,.*$/, ""));
-      await addToList(
-        householdId,
-        { name, category: i.product?.category ?? guessCategory(i.ingredient.name), productId: i.product?.id ?? null, quantityText: listLabel(i.shortBy ? { ...i.ingredient, qty: i.shortBy } : i.ingredient, measures), source: "recipe" },
-        user?.id ?? null
-      );
-      n++;
-    }
+    const rows = shopRows(items.filter((i) => !i.onList));
+    // Amounts are kept in the recipe's own units; the list shows them in the units each person chose.
+    for (const { item: i, title, quantityText } of rows)
+      await addToList(householdId, { name: title, category: i.product?.category ?? guessCategory(title), productId: i.product?.id ?? null, quantityText, source: "recipe" }, user?.id ?? null);
+    const n = rows.length;
     await k.reload();
     k.toast(n === 0 ? "Already on your list" : `Added ${n} item${n === 1 ? "" : "s"} to your list`);
     return n;
@@ -289,30 +283,6 @@ export function CookbookPicker({ selected, onChange }: { selected: string[]; onC
       )}
     </div>
   );
-}
-
-/** Metric or US, remembered on this phone for every recipe. */
-export function useMeasures(): [Measures, (m: Measures) => void] {
-  const [m, setM] = useState<Measures>("original");
-  useEffect(() => {
-    try {
-      const v = localStorage.getItem("splooshly:measures");
-      if (v === "us" || v === "metric") setM(v);
-    } catch {
-      /* private mode etc. */
-    }
-  }, []);
-  return [
-    m,
-    (v) => {
-      setM(v);
-      try {
-        localStorage.setItem("splooshly:measures", v);
-      } catch {
-        /* ignore */
-      }
-    },
-  ];
 }
 
 export function ServingsStepper({ y, times, onChange }: { y: Yield; times: number; onChange: (times: number) => void }) {

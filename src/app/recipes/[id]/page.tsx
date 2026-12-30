@@ -11,7 +11,8 @@ import { type IngredientStatus, type Recipe, checkRecipe, fmtMinutes } from "@/l
 import { titleCase } from "@/lib/match";
 import type { Product } from "@/lib/types";
 import { BackButton, Segmented, Spinner, StatusChip } from "@/components/ui";
-import { CookbookPicker, RecipePhoto, ServingsStepper, TagPicker, bookColor, useAddIngredients, useMeasures } from "@/components/recipes";
+import { CookbookPicker, RecipePhoto, ServingsStepper, TagPicker, bookColor, useAddIngredients } from "@/components/recipes";
+import { MEASURES, useMeasures } from "@/lib/useMeasures";
 import { Rating } from "@/components/Rating";
 import { plainTags } from "@/lib/staple";
 import { PlanSheet } from "@/components/PlanMeal";
@@ -40,7 +41,7 @@ export default function RecipePage() {
   const [booksOpen, setBooksOpen] = useState(false);
   const [sheet, setSheet] = useState<"plan" | "tags" | "cooked" | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
-  const [measures, setMeasures] = useMeasures();
+  const { measures, change: setMeasures } = useMeasures();
   // Opened from the meal plan: show it for that many people.
   const mealId = useSearchParams().get("meal");
   const [confirm, setConfirm] = useState(false);
@@ -199,11 +200,7 @@ export default function RecipePage() {
               label="Measures"
               value={measures}
               onChange={setMeasures}
-              options={[
-                { value: "original", label: "As written" },
-                { value: "us", label: "US" },
-                { value: "metric", label: "Metric" },
-              ]}
+              options={MEASURES}
             />
             {m.need.length > 0 && (
               <button type="button" disabled={busy || toBuy.length === 0} onClick={() => run(() => addIngredients(toBuy))} className="btn-primary h-[52px] text-[15px]">
