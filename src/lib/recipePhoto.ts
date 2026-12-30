@@ -2,7 +2,8 @@
 import { supabase } from "./supabaseClient";
 
 const BUCKET = "item-photos";
-const isOurs = (url: string) => url.includes(`/storage/v1/object/public/${BUCKET}/`);
+/** Already in Splooshly's own storage. */
+export const isOurs = (url: string) => url.includes(`/storage/v1/object/public/${BUCKET}/`);
 
 async function open(blob: Blob): Promise<{ img: CanvasImageSource; w: number; h: number; done: () => void }> {
   const url = URL.createObjectURL(blob);
@@ -62,4 +63,17 @@ export async function keepOwnCopy(url: string | null, householdId: string): Prom
   } catch {
     return url;
   }
+}
+
+/** A photo or screenshot on the clipboard, if there is one. */
+export async function pastedPhoto(): Promise<Blob | null> {
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find((t) => t.startsWith("image/"));
+      if (type) return await item.getType(type);
+    }
+  } catch {
+    /* nothing copied, or not allowed */
+  }
+  return null;
 }

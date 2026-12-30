@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { memberFromRequest } from "@/lib/server/auth";
 import { PageError, fetchPage } from "@/lib/server/fetchPage";
-import { recipeFromHtml } from "@/lib/recipeImport";
+import { pageImage, recipeFromHtml } from "@/lib/recipeImport";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
     const page = await fetchPage(url);
     const recipe = recipeFromHtml(page.html, page.url);
     if (!recipe)
-      return NextResponse.json({ error: "I couldn’t find a recipe on that page.", code: "no_recipe", url: page.url }, { status: 422 });
+      return NextResponse.json({ error: "I couldn’t find a recipe on that page.", code: "no_recipe", url: page.url, image: pageImage(page.html, page.url) }, { status: 422 });
     return NextResponse.json({ recipe });
   } catch (e) {
     if (e instanceof PageError) return NextResponse.json({ error: e.message, code: e.code }, { status: e.code === "bad_url" ? 400 : 422 });

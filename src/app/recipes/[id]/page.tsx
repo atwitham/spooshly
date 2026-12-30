@@ -100,7 +100,7 @@ export default function RecipePage() {
   return (
     <div className="mx-auto max-w-[560px]">
       <div className="relative">
-        <RecipePhoto recipe={recipe} className={recipe.image_url ? "h-[230px] w-full" : "h-[110px] w-full"} />
+        <RecipePhoto recipe={recipe} className={recipe.image_url ? "aspect-[4/3] w-full" : "h-[110px] w-full"} />
         <div className="absolute left-4 top-4">
           <BackButton />
         </div>

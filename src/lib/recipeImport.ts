@@ -210,6 +210,9 @@ export function recipeFromHtml(html: string, url: string | null): ImportedRecipe
   return recipeFromHeadings(page, url);
 }
 
+/** The picture a page offers for link previews, for when the recipe itself isn't on the page. */
+export const pageImage = (html: string, url: string | null): string | null => imageFrom(metaTag(html, "og:image"), url);
+
 /**
  * Pages with no recipe data at all: look for an "Ingredients" heading and a
  * "Directions" heading and read what's under them. Only trusted when most
