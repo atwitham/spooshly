@@ -4,7 +4,7 @@
  * Change the name here and it changes everywhere. Once recipes carry it,
  * their saved tag has to be renamed too.
  */
-import type { Recipe } from "./recipes";
+import type { Cookbook, CookbookEntry, Recipe } from "./recipes";
 
 export const HOUSE_STAPLE = "House Staple";
 
@@ -21,3 +21,10 @@ export function rate(r: Stars, n: number): Stars {
   if (n === 6) return { rating: 5, tags: staple ? tags : [...tags, HOUSE_STAPLE] };
   return { rating: !staple && r.rating === n ? null : n, tags };
 }
+
+/**
+ * The House Staples cookbook. It isn't saved anywhere: it's there as soon as
+ * one recipe has the sixth star, and always holds exactly the ones that do.
+ */
+export const STAPLE_BOOK: Cookbook = { id: "house-staples", household_id: "", name: `${HOUSE_STAPLE}s`, color: "ink", icon: "house-staple", created_at: "" };
+export const stapleEntries = (recipes: Recipe[]): CookbookEntry[] => recipes.filter(isStaple).map((r) => ({ cookbook_id: STAPLE_BOOK.id, recipe_id: r.id }) as CookbookEntry);

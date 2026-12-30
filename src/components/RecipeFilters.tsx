@@ -4,8 +4,8 @@ import { useMemo, useState } from "react";
 import { ArrowDownUp, Check, Clock, Leaf, Search, Star, Tag, X } from "lucide-react";
 import { useKitchen } from "@/lib/KitchenProvider";
 import type { Recipe } from "@/lib/recipes";
-import { NO_FILTER, type RecipeFilter, SORTS, TIMES, allTags, commonIngredients, isFiltering } from "@/lib/recipeFilter";
-import { HOUSE_STAPLE, isStaple, plainTags } from "@/lib/staple";
+import { NO_FILTER, type RecipeFilter, SORTS, STARS, type StarFilter, TIMES, allTags, commonIngredients, hasStars, isFiltering } from "@/lib/recipeFilter";
+import { plainTags } from "@/lib/staple";
 import { tokens } from "@/lib/normalize";
 import Sheet from "./Sheet";
 
@@ -39,9 +39,9 @@ export function useRecipeFilter(key: string): [RecipeFilter, (f: RecipeFilter) =
 /** Search box plus Sort, Ingredients, Tags and Time. */
 export default function RecipeFilters({ filter: f, onChange, recipes, sorting = true }: { filter: RecipeFilter; onChange: (f: RecipeFilter) => void; recipes: Recipe[]; sorting?: boolean }) {
   const k = useKitchen();
-  const [open, setOpen] = useState<"sort" | "ingredients" | "tags" | "time" | null>(null);
+  const [open, setOpen] = useState<"sort" | "stars" | "ingredients" | "tags" | "time" | null>(null);
   const tags = useMemo(() => plainTags(allTags(recipes)), [recipes]);
-  const staples = f.tags.includes(HOUSE_STAPLE);
+  const starred = STARS.find((s) => s.value === f.stars);
   const picked = plainTags(f.tags);
   const untimed = recipes.filter((r) => !r.total_minutes).length;
   const chip = (on: boolean) => `flex h-11 flex-none items-center gap-1.5 rounded-full px-4 text-sm font-bold ${on ? "bg-ink text-white" : "bg-surface text-ink shadow-soft"}`;
@@ -66,11 +66,10 @@ export default function RecipeFilters({ filter: f, onChange, recipes, sorting = 
             {SORTS.find((s) => s.value === f.sort)!.short}
           </button>
         )}
-        {(staples || recipes.some(isStaple)) && (
-          // One group at a time: house staples, or recipes with these tags.
-          <button type="button" aria-pressed={staples} onClick={() => onChange({ ...f, tags: staples ? [] : [HOUSE_STAPLE] })} className={staples ? "flex h-11 flex-none items-center gap-1.5 rounded-full bg-ink px-4 text-sm font-bold text-accent" : chip(false)}>
-            <Star size={15} className={staples ? "fill-current" : ""} aria-hidden />
-            {HOUSE_STAPLE}s
+        {k.extras.planReady && (
+          <button type="button" aria-haspopup="dialog" onClick={() => setOpen("stars")} className={f.stars === "staple" ? "flex h-11 flex-none items-center gap-1.5 rounded-full bg-ink px-4 text-sm font-bold text-accent" : chip(!!starred)}>
+            <Star size={15} className={starred ? "fill-current" : ""} aria-hidden />
+            {starred?.short ?? "Stars"}
           </button>
         )}
         <button type="button" aria-haspopup="dialog" onClick={() => setOpen("ingredients")} className={chip(f.ingredients.length > 0)}>
@@ -104,6 +103,26 @@ export default function RecipeFilters({ filter: f, onChange, recipes, sorting = 
               </button>
             ))}
           </div>
+        </Sheet>
+      )}
+      {open === "stars" && (
+        <Sheet title="Stars" onClose={() => setOpen(null)}>
+          <div role="radiogroup" aria-label="Stars" className="flex flex-col gap-1">
+            {[{ value: null as StarFilter | null, label: "Any rating" }, ...STARS].map((s) => {
+              const n = s.value === null ? recipes.length : recipes.filter((r) => hasStars(r, s.value!)).length;
+              const on = f.stars === s.value;
+              return (
+                <button key={String(s.value)} type="button" role="radio" aria-checked={on} aria-label={`${s.label}, ${n} recipe${n === 1 ? "" : "s"}`} disabled={n === 0 && !on} onClick={() => (onChange({ ...f, stars: s.value }), setOpen(null))} className={`${row(on)} disabled:opacity-40`}>
+                  {s.label}
+                  <span className="flex items-center gap-2">
+                    <span className="text-sm font-semibold text-muted">{n}</span>
+                    {on && <Check size={20} strokeWidth={2.6} aria-hidden />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="m-0 mt-3 text-[13px] text-muted">You can also type “5 stars” or “house staple” in the search box.</p>
         </Sheet>
       )}
       {open === "time" && (

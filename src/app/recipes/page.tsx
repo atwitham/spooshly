@@ -12,6 +12,7 @@ import { mealsOn } from "@/lib/plan";
 import { applyFilter, isFiltering, sortRecipes } from "@/lib/recipeFilter";
 import { needsPhoto } from "@/lib/links";
 import { bookCover, rankRecipes, type RecipeMatch } from "@/lib/recipes";
+import { STAPLE_BOOK, stapleEntries } from "@/lib/staple";
 import { Segmented, Spinner } from "@/components/ui";
 import { BookTile, CookbookForm, RecipeRow } from "@/components/recipes";
 import RecipeFilters, { useRecipeFilter } from "@/components/RecipeFilters";
@@ -32,6 +33,7 @@ export default function RecipesPage() {
   const [busy, setBusy] = useState(false);
   const { recipes, cookbooks, entries, ready } = k.extras;
 
+  const staples = useMemo(() => stapleEntries(recipes), [recipes]);
   const ranked = useMemo(() => rankRecipes(recipes, k.view), [recipes, k.view]);
   const checked = useMemo(() => {
     const m = new Map(ranked.map((r) => [r.recipe.id, r]));
@@ -85,6 +87,7 @@ export default function RecipesPage() {
                 Cookbooks
               </h2>
               <div className="-mx-5 flex gap-2.5 overflow-x-auto px-5 pb-1">
+                {staples.length > 0 && <BookTile book={STAPLE_BOOK} count={staples.length} cover={bookCover(STAPLE_BOOK.id, staples, recipes)} />}
                 {cookbooks.map((b) => (
                   <BookTile key={b.id} book={b} count={entries.filter((e) => e.cookbook_id === b.id).length} cover={bookCover(b.id, entries, recipes)} />
                 ))}

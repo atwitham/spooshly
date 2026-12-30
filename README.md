@@ -13,6 +13,7 @@ A kitchen and home inventory app for you and your wife, installed straight to yo
 - **What can I make?**: saved recipes ranked by what's in the kitchen, with what's missing one tap from the shopping list. Recipes that use food expiring this week come first.
 - **Servings and measures**: change how many a recipe is for and every amount follows, rounded to amounts you can measure. Switch any recipe to US or metric, oven temperatures and pan sizes included. Settings › Measurements sets it for recipes, cook mode and the shopping list, kept with each person's sign-in.
 - **Names you can shop by**: the list shows a plain product name (Fresh Parsley), with the amount and how it's prepared in small print. Amounts are saved as the recipe wrote them and converted when shown. The rules are in `src/lib/shopName.ts`.
+- **Stars**: filter recipes by rating or House Staples, or type "5 stars" in the search box. House Staples also get a cookbook of their own that fills itself.
 - **Choose for me** (on the meal plan): say how many meals and the mood (cheap, fast and easy, favorites, something new or a mix), then keep or swap each one. Prices are estimates from `src/lib/prices.ts`; food in the kitchen counts as free. Nothing is saved until **Add to my plan**.
 - **Meal plan**: put recipes on a day for any number of people. **Shop for the week** makes one list for every meal, minus what's in the kitchen.
 - **Cook mode**: one big step at a time, timers from the recipe, and a screen that stays on.

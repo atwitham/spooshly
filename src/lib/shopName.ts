@@ -82,6 +82,7 @@ const LEAD = new RegExp(
   "i"
 );
 
+const WEIGHED = new Set(["g", "kg", "ml", "l", "oz", "lb"]);
 const JUICE = /^\s*(?:optional:?\s*)?(?:the )?(?:zest|juice)\b|\b(?:juice|zest) (?:of|from) (?:\d|an?\b|one\b|half|fresh|lime|lemon|orange)/i;
 
 const seen = new Map<string, ShopItem>();
@@ -119,8 +120,14 @@ function read(name: string, text: string): ShopItem {
   t = t
     .replace(/\s+(?:of choice|see notes?|no need to .*|cut (?:in|into) .*|per person|from the .*|works well.*|mixed with .*|for (?:desired|lightly|cooking|frying) .*|more for .*|optional\b.*|to taste.*|got mine .*|rinsed and .*|(?:linked )?saut[eé]ed .*)$/i, "")
     .replace(new RegExp(`\\s+(?:&|and|\\+)\\s+${NUM}\\s.*$`, "i"), "")
-    .replace(/([a-z])\d.*$/i, "$1")
-    .replace(new RegExp(`\\s+${NUM}\\s*(?:${UNITS})(?:\\s.*)?$`, "i"), "");
+    // "Smooth ricotta 375 g": the size is small print.
+    .replace(new RegExp(`\\s+(${NUM})\\s*(${UNITS}|g|l)\\.?(?:\\s.*)?$`, "i"), (all, n: string, u: string) => {
+      if (/^(?:for |or )?\d/i.test(t)) return all;
+      const unit = UNIT_WORDS[u.toLowerCase()];
+      if (WEIGHED.has(unit)) note(`${n} ${unit}`);
+      return "";
+    })
+    .replace(/([a-z])\d.*$/i, "$1");
   if (/^original$/i.test(t)) t = `${(text.match(/@(?:try|the)?(\w+)/i)?.[1] ?? "").trim()} ${t}`.trim();
   t = strip(t);
   t = t.replace(/\b(boneless|bone-in|skinless) ?\/ ?(?=skinless|skin-on|boneless)/i, "$1 ").replace(/^canned\s+(?=diced|crushed)/i, "").trim();
@@ -299,6 +306,8 @@ export function showRow(l: { item_name: string; quantity_text: string | null; pr
   // Rows from recipes added before names were tidied.
   const tidied = l.source === "recipe" && !l.product_id ? shopItem({ name: l.item_name, text: l.item_name }) : { title: l.item_name, details: [] };
   const parts = (l.quantity_text ?? "").split(SEP).filter(Boolean);
+  // The size was left on an earlier row's name.
+  if (!parts.length && tidied.details[0] && WEIGHED.has(readAmount(tidied.details[0])?.unit ?? "")) parts.push(tidied.details.shift()!);
   const amounts = parts[0] && /^[\d¼½¾⅓⅔⅛]/.test(parts[0]) && !/ size$/.test(parts[0]) ? parts.shift()!.split(" + ") : [];
   const said = amounts.map((a) => {
     const c = convertAmount(a, tidied.title, to);
@@ -312,8 +321,9 @@ export function showRow(l: { item_name: string; quantity_text: string | null; pr
 }
 
 /** Is there anything on the list that a choice of units would change? */
-export const hasOther = (l: { quantity_text: string | null }) => {
-  const a = l.quantity_text ? readAmount(l.quantity_text) : null;
+export const hasOther = (l: Parameters<typeof showRow>[0]) => {
+  const { amount } = showRow(l, "original");
+  const a = amount ? readAmount(amount) : null;
   return !!a?.unit && ["g", "kg", "ml", "l"].includes(a.unit);
 };
 

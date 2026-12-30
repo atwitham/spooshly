@@ -16,6 +16,18 @@ function Pumpkin({ size = 24, strokeWidth = 2 }: { size?: number | string; strok
   );
 }
 
+/** House Staples: a house whose walls are a staple, with its legs bent in, around the sixth star. */
+function HouseStaple({ size = 24, strokeWidth = 2 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M2.500 10.200 12 2.700l9.500 7.500" />
+      <path d="M17.200 6.300V3.400" />
+      <path d="M8.300 21.300 5.200 18.700v-7h13.600v7l-3.100 2.600" strokeWidth={Number(strokeWidth) * 1.2} />
+      <path d="m12 13.800.9 1.800 2 .3-1.450 1.400.35 2-1.800-.95-1.800.95.35-2-1.450-1.400 2-.3z" fill="currentColor" strokeWidth={1} />
+    </svg>
+  );
+}
+
 const food = (key: string, label: string, Icon: LucideIcon) => ({ key, label, Icon: Icon as React.ComponentType<IconProps>, group: "Food" as Group });
 const season = (key: string, label: string, Icon: React.ComponentType<IconProps>) => ({ key, label, Icon, group: "Seasons and holidays" as Group });
 type IconProps = { size?: number | string; strokeWidth?: number | string };
@@ -73,6 +85,8 @@ export const BOOK_ICONS = [
   season("camp", "Camping", Trees),
 ];
 const byKey = new Map(BOOK_ICONS.map((i) => [i.key, i.Icon]));
+// Kept for the book that fills itself, so it isn't offered for others.
+byKey.set("house-staple", HouseStaple);
 
 export function BookIcon({ icon, size = 22, strokeWidth = 1.9 }: { icon?: string | null; size?: number; strokeWidth?: number }) {
   const Icon = byKey.get(icon ?? "book") ?? BookOpen;

@@ -14,7 +14,7 @@ import { BackButton, Segmented, Spinner, StatusChip } from "@/components/ui";
 import { CookbookPicker, RecipePhoto, ServingsStepper, TagPicker, bookColor, useAddIngredients } from "@/components/recipes";
 import { MEASURES, useMeasures } from "@/lib/useMeasures";
 import { Rating } from "@/components/Rating";
-import { plainTags } from "@/lib/staple";
+import { STAPLE_BOOK, isStaple, plainTags } from "@/lib/staple";
 import { PlanSheet } from "@/components/PlanMeal";
 import PhotoHelp from "@/components/PhotoHelp";
 import CookedSheet from "@/components/CookedSheet";
@@ -152,7 +152,7 @@ export default function RecipePage() {
             </a>
           )}
           <div className="flex flex-wrap gap-2">
-            {books.map((b) => (
+            {[...(isStaple({ tags }) ? [STAPLE_BOOK] : []), ...books].map((b) => (
               <Link key={b.id} href={`/recipes/cookbook/${b.id}`} className="flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-bold" style={{ background: bookColor(b.color).tint, color: bookColor(b.color).ink }}>
                 <BookIcon icon={b.icon} size={14} />
                 {b.name}
