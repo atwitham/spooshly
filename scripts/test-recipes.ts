@@ -4,7 +4,8 @@ import { test } from "node:test";
 import { coreTokens, guessCategory, matchKey, matchProduct } from "../src/lib/match";
 import { amountLabel, parseIngredientLine, parseIngredientList } from "../src/lib/ingredients";
 import { minutesFromIso, recipeFromHtml, recipeFromText } from "../src/lib/recipeImport";
-import { checkRecipe, rankRecipes, type KitchenView, type Recipe } from "../src/lib/recipes";
+import { bookCover, checkRecipe, rankRecipes, type KitchenView, type Recipe } from "../src/lib/recipes";
+import { alreadyHave, booksFor, readRecipeFile } from "../src/lib/recipeFile";
 import { parseReceipt } from "../src/lib/receipt";
 import { checkUrl, isPublicAddress } from "../src/lib/server/fetchPage";
 import { flattenLight, targetSize } from "../src/lib/imagePrep";
@@ -176,4 +177,41 @@ test("photo prep keeps text dark and shadows light", () => {
   assert.ok(out[50 * w + 45] > 200, "paper in shadow turns light");
   assert.ok(out[50 * w + 40] < 60, "ink in shadow stays dark");
   assert.deepEqual(targetSize(3024, 4032), { w: 1500, h: 2000 });
+});
+
+test("a file of recipes is read with its sections, link, cookbook and photo", () => {
+  const [r, plain] = readRecipeFile(
+    JSON.stringify({
+      recipes: [
+        { title: " Chalupa ", cookbooks: ["Aldi Dinner"], source_url: "https://example.com/a", servings: 4, total_minutes: "22", ingredients: [{ group: "Dough", lines: ["120 g flour"] }, "salt and pepper"], steps: ["Mix", " "], notes: "Mine", photo: "data:image/jpeg;base64,AAAA" },
+        { title: "Plain", source_url: "javascript:alert(1)", photo: "https://example.com/x.jpg" },
+        { cookbooks: ["No title"] },
+      ],
+    })
+  );
+  assert.equal(r.title, "Chalupa");
+  assert.equal(r.servings, "4");
+  assert.equal(r.total_minutes, 22);
+  assert.equal(r.ingredients[0].group, "Dough");
+  assert.equal(r.ingredients[0].text, "120 g flour");
+  assert.equal(r.ingredients.length, 3);
+  assert.deepEqual(r.steps, ["Mix"]);
+  assert.ok(r.photo);
+  assert.equal(plain.source_url, null);
+  assert.equal(plain.photo, null);
+  assert.throws(() => readRecipeFile("nope"));
+  assert.throws(() => readRecipeFile("{}"));
+  assert.deepEqual(booksFor(r, [{ id: "1", name: "ALDI Dinner" }, { id: "2", name: "Brekky" }]), ["1"]);
+  assert.ok(alreadyHave(r, [{ title: "chalupa" }]));
+  assert.ok(!alreadyHave(r, [{ title: "Chalupa Bowl" }]));
+});
+
+test("a cookbook's cover is a pinned recipe's photo, then the best rated, then the newest", () => {
+  const rec = (id: string, image_url: string | null, created_at: string, more: Partial<Recipe> = {}) => ({ id, image_url, created_at, title: id, ...more }) as Recipe;
+  const entries = ["a", "b", "c", "d"].map((recipe_id) => ({ cookbook_id: "x", recipe_id, household_id: "h" }));
+  const a = rec("a", "a.jpg", "2026-01-01"), b = rec("b", "b.jpg", "2026-01-02"), c = rec("c", null, "2026-01-03", { pinned: true });
+  assert.equal(bookCover("x", entries, [a, b, c])?.id, "b");
+  assert.equal(bookCover("x", entries, [{ ...a, rating: 5 }, b, c])?.id, "a");
+  assert.equal(bookCover("x", entries, [{ ...a, rating: 5 }, { ...b, pinned: true }, c])?.id, "b");
+  assert.equal(bookCover("y", entries, [a, b, c]), null);
 });

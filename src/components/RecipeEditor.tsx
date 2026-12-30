@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowDown, ArrowUp, ExternalLink, Plus, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Camera, ExternalLink, Plus, X } from "lucide-react";
 import { type Ingredient, parseIngredientLine } from "@/lib/ingredients";
 import type { RecipeInput } from "@/lib/extras";
 import { FullScreen, centerOnFocus } from "./ui";
+import { useAuth } from "@/lib/AuthProvider";
 import { useKitchen } from "@/lib/KitchenProvider";
+import { keepOwnCopy, savePhoto, shrinkPhoto } from "@/lib/recipePhoto";
 import { CookbookPicker, RecipePhoto, TagPicker } from "./recipes";
 
 export interface EditorDraft {
@@ -59,7 +61,25 @@ export default function RecipeEditor({
   const [books, setBooks] = useState(initial.cookbookIds);
   const [tags, setTags] = useState(r0.tags ?? []);
   const { planReady } = useKitchen().extras;
+  const { householdId } = useAuth();
   const [link, setLink] = useState(r0.source_url ?? "");
+  const [photo, setPhoto] = useState(r0.image_url);
+  const [picked, setPicked] = useState<Blob | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const preview = photo?.startsWith("blob:") ? photo : null;
+  useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview]);
+
+  async function pickPhoto(file: File | undefined) {
+    if (!file) return;
+    try {
+      const small = await shrinkPhoto(file);
+      setPicked(small);
+      setPhoto(URL.createObjectURL(small));
+      setErr(null);
+    } catch {
+      setErr("That photo couldn’t be opened. Try another one.");
+    }
+  }
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -84,8 +104,10 @@ export default function RecipeEditor({
         if (!t) return [];
         return l.from.length && l.from[0].text === t ? l.from : parseIngredientLine(t, l.group);
       });
+      let image_url = photo;
+      if (householdId) image_url = picked ? await savePhoto(picked, householdId) : await keepOwnCopy(photo, householdId);
       await onSave({
-        recipe: { ...r0, title: name, servings: servings.trim() || null, total_minutes: Number(minutes) > 0 ? Math.round(Number(minutes)) : null, ingredients, steps: steps.map((s) => s.text.trim()).filter(Boolean), notes, source_url: source, tags },
+        recipe: { ...r0, image_url, title: name, servings: servings.trim() || null, total_minutes: Number(minutes) > 0 ? Math.round(Number(minutes)) : null, ingredients, steps: steps.map((s) => s.text.trim()).filter(Boolean), notes, source_url: source, tags },
         cookbookIds: books,
       });
     } catch (e) {
@@ -123,7 +145,21 @@ export default function RecipeEditor({
   return (
     <FullScreen header={header} footer={footer}>
       <div className="flex flex-col gap-5 px-5 pb-6 pt-2">
-        {r0.image_url && <RecipePhoto recipe={r0} className="h-44 w-full rounded-[22px]" />}
+        <div className="flex flex-col gap-2">
+          {photo && <RecipePhoto key={photo} recipe={{ title: name, image_url: photo }} className="h-44 w-full rounded-[22px]" />}
+          <input ref={picker} type="file" accept="image/*" className="hidden" aria-label="Recipe photo" onChange={(e) => (pickPhoto(e.target.files?.[0]), (e.target.value = ""))} />
+          <div className="flex gap-2">
+            <button type="button" onClick={() => picker.current?.click()} className="btn-ghost h-11 gap-2 rounded-[14px] px-4 text-[15px]">
+              <Camera size={18} aria-hidden />
+              {photo ? "Change photo" : "Add photo"}
+            </button>
+            {photo && (
+              <button type="button" onClick={() => (setPicked(null), setPhoto(null))} className="h-11 px-3 text-[15px] font-bold text-muted">
+                Remove
+              </button>
+            )}
+          </div>
+        </div>
         <label className="flex flex-col gap-1.5">
           <span className="lbl">Recipe name</span>
           <input className="fld" value={name} onChange={(e) => setName(e.target.value)} onFocus={centerOnFocus} placeholder="Sheet-pan chicken" />
