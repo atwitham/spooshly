@@ -13,10 +13,16 @@
 -- message. Everyone else still has to confirm theirs.
 -- =============================================================================
 
--- 1. A secret link for every invite, good for 30 days.
-alter table public.household_invites
-  add column if not exists token text not null
-  default replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+-- 1. A secret link for every invite, good for 30 days. The live database already
+--    had a shorter token here (from Oct 29, never used by the app), so this
+--    works from either start: every invite ends up with a 64-character one.
+alter table public.household_invites add column if not exists token text;
+alter table public.household_invites alter column token drop default;
+alter table public.household_invites alter column token type text using token::text;
+alter table public.household_invites alter column token
+  set default replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+update public.household_invites set token = default where length(token) is distinct from 64;
+alter table public.household_invites alter column token set not null;
 create unique index if not exists household_invites_token on public.household_invites (token);
 
 -- 2. What the join page shows. Only someone holding the link can ask.
