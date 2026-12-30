@@ -1,4 +1,5 @@
 /** Recipe photos live in Splooshly's own storage, because links to photos on other sites can stop working. */
+import { removePlayButton } from "./playButton";
 import { supabase } from "./supabaseClient";
 
 const BUCKET = "item-photos";
@@ -48,20 +49,51 @@ export async function savePhoto(photo: Blob, householdId: string): Promise<strin
   return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 }
 
+/** Reads a photo from another site, or null when the site won't allow it. */
+async function fetchPhoto(url: string): Promise<Blob | null> {
+  const { data } = await supabase.auth.getSession();
+  const res = await fetch("/api/recipe/photo", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}` },
+    body: JSON.stringify({ url }),
+  });
+  return res.ok ? await res.blob() : null;
+}
+
 /** Copies a photo from another site. When the site won't allow it, the original address is kept. */
 export async function keepOwnCopy(url: string | null, householdId: string): Promise<string | null> {
   if (!url || isOurs(url) || !/^https?:/i.test(url)) return url;
   try {
-    const { data } = await supabase.auth.getSession();
-    const res = await fetch("/api/recipe/photo", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}` },
-      body: JSON.stringify({ url }),
-    });
-    if (!res.ok) return url;
-    return await savePhoto(await shrinkPhoto(await res.blob()), householdId);
+    const photo = await fetchPhoto(url);
+    return photo ? await savePhoto(await shrinkPhoto(photo), householdId) : url;
   } catch {
     return url;
+  }
+}
+
+/** The picture from a video link without the play button on it, or null when there isn't one to take off. */
+export async function cleanCover(url: string): Promise<Blob | null> {
+  try {
+    const photo = await fetchPhoto(url);
+    if (!photo) return null;
+    const { img, w, h, done } = await open(photo);
+    try {
+      const scale = Math.min(1, 1200 / Math.max(w, h));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(w * scale);
+      canvas.height = Math.round(h * scale);
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const px = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      if (!removePlayButton(px)) return null;
+      ctx.putImageData(px, 0, 0);
+      return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+    } finally {
+      done();
+    }
+  } catch {
+    return null;
   }
 }
 

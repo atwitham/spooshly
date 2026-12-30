@@ -207,7 +207,86 @@ export function recipeFromHtml(html: string, url: string | null): ImportedRecipe
       tags: [],
     };
   }
+  // Video posts keep the recipe in the caption. The rest of that page is comments.
+  if (isInstagram(url)) return recipeFromCaption(page, url);
   return recipeFromHeadings(page, url);
+}
+
+const isInstagram = (url: string | null) => {
+  try {
+    return !!url && /(^|\.)instagram\.com$/i.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+};
+
+/** The words under an Instagram post, from what the page offers for link previews. */
+export function captionFrom(html: string): string | null {
+  const found = [metaTag(html, "og:title"), metaTag(html, "twitter:title"), metaTag(html, "og:description"), metaTag(html, "description"), html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? null]
+    .map((s) => {
+      const text = cleanText((s ?? "").replace(/</g, "&lt;"));
+      // Name on Instagram: "caption"   or   12 likes, 3 comments - name on May 1, 2026: "caption"
+      const m = text.match(/^[^"“]{0,200}?\bon\s[^"“]{2,40}:\s*["“]([\s\S]+?)["”]?\s*\.?\s*$/);
+      return m ? m[1].trim() : "";
+    })
+    .sort((a, b) => b.length - a.length)[0];
+  return found || null;
+}
+
+function recipeFromCaption(page: string, url: string | null): ImportedRecipe | null {
+  const caption = captionFrom(page);
+  const r = caption ? recipeFromText(tidyCaption(caption)) : null;
+  // A couple of stray lines isn't a recipe.
+  if (!r || r.ingredients.length < 3) return null;
+  return { ...r, source_url: url, image_url: pageImage(page, url) };
+}
+
+/** Captions come with emojis, hashtags and loose headings; this lays them out like a written recipe. */
+export function tidyCaption(caption: string): string {
+  const out: string[] = [];
+  let part: "" | "ing" | "steps" = "";
+  const heads = (l: string) => l.replace(/\([^)]*\)/g, " ").replace(/[^\p{L}\p{N}&'’ ]+/gu, " ").replace(/\s+/g, " ").trim();
+  const hasIngHead = caption.split("\n").some((l) => /^(?:the )?ingredients?\b/i.test(heads(l)) && heads(l).length < 45);
+  for (const raw of caption.split("\n")) {
+    const line = raw.replace(/(?:^|\s)#[\p{L}\p{N}_]+/gu, " ").replace(/[ \t]+/g, " ").trim();
+    if (!/[\p{L}\p{N}]/u.test(line)) continue;
+    if (/^(?:please )?(?:follow|save (?:this|for)|comment|share|tag|like|dm|link in|recipe (?:below|in)|full recipe)\b/i.test(heads(line)) && !STARTS_WITH_AMOUNT.test(line)) continue;
+    const h = heads(line);
+    if (/^(?:the )?ingredients?\b/i.test(h) && h.length < 45) {
+      if (part !== "ing") out.push("Ingredients");
+      part = "ing";
+      const sub = h.replace(/^(?:the )?ingredients?\s*/i, "").replace(/^(?:list|needed|you ll need|you'll need|you’ll need)$/i, "");
+      if (/^for\b/i.test(sub) && !/\d/.test(sub)) out.push(`${sub[0].toUpperCase()}${sub.slice(1)}:`);
+      continue;
+    }
+    if (/^(?:the )?(?:instructions?|directions?|method|steps?|preparation|how to make(?: it)?|to make|cooking instructions?|let'?s cook)$/i.test(h)) {
+      out.push("Instructions");
+      part = "steps";
+      continue;
+    }
+    if (/^(?:notes?|tips?|macros?|nutrition|calories|storage)\b/i.test(h) && h.length < 45 && part) {
+      out.push("Notes");
+      continue;
+    }
+    const text = line.replace(/^[^\p{L}\p{N}(@¼½¾⅓⅔⅛]+/u, "");
+    if (part === "ing" && (LOOKS_LIKE_STEP.test(text) || (text.length > 70 && !STARTS_WITH_AMOUNT.test(text) && /[.!]$/.test(text)))) {
+      out.push("Instructions");
+      part = "steps";
+    }
+    if (!hasIngHead && !part && STARTS_WITH_AMOUNT.test(text) && !LOOKS_LIKE_STEP.test(text)) {
+      out.push("Ingredients");
+      part = "ing";
+    }
+    if (!out.length) {
+      // The first line is the name, without the sales talk after it.
+      const name = text.split(/(?<=[a-z][.!?])\s|\s[|–—]\s|[:]\s/i)[0].trim();
+      out.push((name.length >= 4 ? name : text).slice(0, 90));
+      continue;
+    }
+    if (!part) continue; // a story before the recipe
+    out.push(text);
+  }
+  return out.join("\n");
 }
 
 /** The picture a page offers for link previews, for when the recipe itself isn't on the page. */

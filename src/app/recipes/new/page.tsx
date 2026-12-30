@@ -37,7 +37,8 @@ function NewRecipe() {
     const r = await api<{ recipe: ImportedRecipe }>("/api/recipe", { body: { url } });
     setBusy(false);
     if (r.ok) return setDraft({ title: "Check the recipe", recipe: { ...r.data.recipe, notes: null } });
-    setErr(r.error);
+    setErr(r.caption ? "The recipe isn’t laid out clearly in that caption. Here it is, so you can tidy it up." : r.error);
+    if (r.caption) setText(r.caption);
     setPicture(r.image ? { url, image: r.image } : null);
     if (r.code && r.code !== "bad_url" && r.code !== "not_found") setShowText(true);
   }

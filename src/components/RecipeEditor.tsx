@@ -7,7 +7,7 @@ import type { RecipeInput } from "@/lib/extras";
 import { FullScreen, centerOnFocus } from "./ui";
 import { useAuth } from "@/lib/AuthProvider";
 import { useKitchen } from "@/lib/KitchenProvider";
-import { isOurs, keepOwnCopy, pastedPhoto, savePhoto } from "@/lib/recipePhoto";
+import { cleanCover, isOurs, keepOwnCopy, pastedPhoto, savePhoto } from "@/lib/recipePhoto";
 import PhotoCropper from "./PhotoCropper";
 import { CookbookPicker, RecipePhoto, TagPicker } from "./recipes";
 
@@ -73,7 +73,28 @@ export default function RecipeEditor({
   const [cropping, setCropping] = useState<Blob | null>(null);
   const [canPaste, setCanPaste] = useState(false);
   useEffect(() => setCanPaste(!!navigator.clipboard?.read), []);
-  // Instagram only hands out a picture with its play button on it.
+  // Instagram's picture for a video has a play button on it: take that off right away.
+  const [cleaning, setCleaning] = useState(false);
+  const shown = useRef(photo);
+  shown.current = photo;
+  useEffect(() => {
+    const url = r0.image_url;
+    if (!url || !/^https?:/i.test(url) || isOurs(url) || !/(^|\.)instagram\.com$/i.test(hostOf(r0.source_url ?? ""))) return;
+    let gone = false;
+    setCleaning(true);
+    cleanCover(url).then((b) => {
+      if (gone) return;
+      setCleaning(false);
+      // Unless another photo was chosen meanwhile.
+      if (!b || shown.current !== url) return;
+      setPicked(b);
+      setPhoto(URL.createObjectURL(b));
+    });
+    return () => {
+      gone = true;
+    };
+  }, [r0.image_url, r0.source_url]);
+  // When that didn't work, say how to get a clean one.
   const fromInstagram = /(^|\.)instagram\.com$/i.test(hostOf(link)) && !picked && !(photo && isOurs(photo));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -117,7 +138,7 @@ export default function RecipeEditor({
         Cancel
       </button>
       <h1 className="d m-0 truncate text-[19px] font-extrabold">{title}</h1>
-      <button type="button" onClick={save} disabled={busy} className="btn-primary h-11 rounded-[14px] px-[18px] text-[15px]">
+      <button type="button" onClick={save} disabled={busy || cleaning} className="btn-primary h-11 rounded-[14px] px-[18px] text-[15px]">
         Save
       </button>
     </header>
@@ -129,7 +150,7 @@ export default function RecipeEditor({
           {err}
         </p>
       )}
-      <button type="button" onClick={save} disabled={busy} className="btn-primary h-[54px] w-full rounded-[18px] text-base shadow-glow">
+      <button type="button" onClick={save} disabled={busy || cleaning} className="btn-primary h-[54px] w-full rounded-[18px] text-base shadow-glow">
         {busy ? "Saving…" : saveLabel}
       </button>
     </>
@@ -182,7 +203,8 @@ export default function RecipeEditor({
               </button>
             )}
           </div>
-          {fromInstagram && <p className="m-0 text-[13px] leading-snug text-muted">{photo ? "Instagram puts a play button on its picture. For a clean one, " : "For a photo, "}pause the video on the dish, take a screenshot and add it here. A saved video works too.</p>}
+          {cleaning && <p className="m-0 text-[13px] text-muted">Taking the play button off…</p>}
+          {fromInstagram && !cleaning && <p className="m-0 text-[13px] leading-snug text-muted">{photo ? "Instagram puts a play button on its picture. For a clean one, " : "For a photo, "}pause the video on the dish, take a screenshot and add it here. A saved video works too.</p>}
         </div>
         <label className="flex flex-col gap-1.5">
           <span className="lbl">Recipe name</span>
