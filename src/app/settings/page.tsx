@@ -11,6 +11,7 @@ import { supabase } from "@/lib/supabaseClient";
 import type { HouseholdSettings } from "@/lib/types";
 import { downloadCsv } from "@/lib/download";
 import { BackButton } from "@/components/ui";
+import Avatar from "@/components/Avatar";
 import FreezerSpace from "@/components/FreezerSpace";
 import Household from "@/components/Household";
 import Measurements from "@/components/Measurements";
@@ -21,7 +22,7 @@ const ico = "flex h-9 w-9 flex-none items-center justify-center rounded-xl";
 const sel = "h-11 rounded-xl border-0 bg-chip pl-3 pr-2 text-[15px] font-bold text-ink";
 
 export default function SettingsPage() {
-  const { displayName, user, householdId } = useAuth();
+  const { displayName, avatarUrl, user, householdId } = useAuth();
   const k = useKitchen();
   const [saving, setSaving] = useState(false);
   const name = (displayName ?? user?.email ?? "You").split(/[@\s]/)[0];
@@ -47,7 +48,7 @@ export default function SettingsPage() {
 
       <main className="flex flex-col gap-[22px] px-5 pb-10 pt-3.5">
         <div className="flex items-center gap-3.5 rounded-3xl bg-ink p-[18px] text-white">
-          <span className="d flex h-[52px] w-[52px] items-center justify-center rounded-[18px] bg-accent text-[22px] font-extrabold text-ink">{name.charAt(0).toUpperCase()}</span>
+          <Avatar name={name} url={avatarUrl} className="d h-[52px] w-[52px] rounded-[18px] bg-accent text-[22px] text-ink" />
           <div className="min-w-0 flex-1">
             <div className="d truncate text-xl font-extrabold">{name}</div>
             <div className="truncate text-sm text-on-dark-muted">{user?.email} · {saving ? "saving…" : "synced"}</div>

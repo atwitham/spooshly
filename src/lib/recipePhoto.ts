@@ -44,11 +44,30 @@ export async function shrinkPhoto(blob: Blob, max = 1200): Promise<Blob> {
   }
 }
 
+/** The middle of a photo as a small square, for a person's picture. */
+export async function squarePhoto(blob: Blob, side = 400): Promise<Blob> {
+  const { img, w, h, done } = await open(blob);
+  try {
+    const cut = Math.min(w, h);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = side;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !cut) throw new Error("Photo couldn’t be opened.");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, side, side);
+    // Faces sit a little above the middle of a tall photo.
+    ctx.drawImage(img, (w - cut) / 2, (h - cut) * (h > w ? 0.35 : 0.5), cut, cut, 0, 0, side, side);
+    return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Photo couldn’t be opened."))), "image/jpeg", 0.88));
+  } finally {
+    done();
+  }
+}
+
 /** Saves an already shrunk photo and returns its address. Tries three times, so one bad moment online doesn't lose it. */
-export async function savePhoto(photo: Blob, householdId: string): Promise<string> {
+export async function savePhoto(photo: Blob, householdId: string, kind: "recipe" | "profile" = "recipe"): Promise<string> {
   for (let n = 0; n < 3; n++) {
     if (n) await wait(n * 1200);
-    const path = `${householdId}/recipe-${crypto.randomUUID()}.jpg`;
+    const path = `${householdId}/${kind}-${crypto.randomUUID()}.jpg`;
     const { error } = await supabase.storage
       .from(BUCKET)
       .upload(path, photo, { cacheControl: "31536000", contentType: "image/jpeg", upsert: false })

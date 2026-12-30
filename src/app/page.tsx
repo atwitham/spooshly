@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { format } from "date-fns";
 import { Search, ShoppingCart, X } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
+import { supabase } from "@/lib/supabaseClient";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { addToList } from "@/lib/db";
 import { onHandBase, recommendations, runway, runwayShort } from "@/lib/insights";
@@ -19,7 +20,7 @@ import { mealsOn } from "@/lib/plan";
 import UseSheet from "@/components/UseSheet";
 
 export default function HomePage() {
-  const { displayName, householdId, user, membershipChecked } = useAuth();
+  const { displayName, householdId, user, membershipChecked, membershipProblem, refreshMember } = useAuth();
   const k = useKitchen();
   const [q, setQ] = useState("");
   const [sheet, setSheet] = useState<{ pkg: InventoryItem; product: Product; reason: "cooked" | "expired" } | null>(null);
@@ -64,11 +65,22 @@ export default function HomePage() {
   if (!householdId && membershipChecked) {
     return (
       <div className="p-6 text-center text-muted">
-        <p className="mb-2 font-bold text-ink">You’re signed in, but not part of a kitchen yet.</p>
+        <p className="mb-2 font-bold text-ink">{membershipProblem ? "Your kitchen didn’t load." : "You’re signed in, but not part of a kitchen yet."}</p>
         <p>
-          Ask someone in your household to invite you from Settings › Household, using the email you signed in with ({user?.email}). Then
-          close and reopen the app.
+          {membershipProblem ? (
+            "Check your connection, then try again."
+          ) : (
+            <>
+              Ask someone in your household to invite you from Settings › Household, using the email you signed in with (<span className="break-all">{user?.email}</span>).
+            </>
+          )}
         </p>
+        <button type="button" onClick={refreshMember} className="btn-primary mx-auto mt-5 h-12 px-6 text-[15px]">
+          Try again
+        </button>
+        <button type="button" onClick={() => supabase.auth.signOut()} className="mt-2 h-11 px-4 text-sm font-bold text-muted">
+          Sign out
+        </button>
       </div>
     );
   }
