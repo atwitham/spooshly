@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { ClipboardPaste, Link2, PencilLine } from "lucide-react";
@@ -8,8 +9,11 @@ import { useKitchen } from "@/lib/KitchenProvider";
 import { api } from "@/lib/api";
 import { createRecipe, type RecipeInput } from "@/lib/extras";
 import { type ImportedRecipe, recipeFromText } from "@/lib/recipeImport";
+import { sameTitle, savedFrom } from "@/lib/links";
+import type { Recipe } from "@/lib/recipes";
 import { FullScreen, Spinner } from "@/components/ui";
 import DatabaseStep from "@/components/DatabaseStep";
+import { RecipePhoto } from "@/components/recipes";
 import RecipeEditor from "@/components/RecipeEditor";
 
 const BLANK: RecipeInput = { title: "", source_url: null, image_url: null, servings: null, total_minutes: null, ingredients: [], steps: [], notes: null };
@@ -26,20 +30,36 @@ function NewRecipe() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   // A video page can have a picture even when the recipe has to be pasted in.
-  const [picture, setPicture] = useState<{ url: string; image: string } | null>(null);
+  const [picture, setPicture] = useState<{ url: string; images: string[] } | null>(null);
+  // Already saved: open that one, or carry on with `go`.
+  const [saved, setSaved] = useState<{ recipe: Recipe; sameLink: boolean; go: () => void } | null>(null);
   const book = params.get("cookbook");
 
-  async function importLink() {
+  function check(recipe: RecipeInput) {
+    const go = () => (setSaved(null), setDraft({ title: "Check the recipe", recipe }));
+    const byLink = savedFrom(recipe.source_url, k.extras.recipes);
+    const same = byLink ?? (recipe.title === "Untitled recipe" ? undefined : k.extras.recipes.find((r) => sameTitle(r.title, recipe.title)));
+    if (same) setSaved({ recipe: same, sameLink: !!byLink, go });
+    else go();
+  }
+
+  async function importLink(anyway = false) {
     if (busy) return;
     if (!url.trim()) return setErr("Paste a link first.");
+    const same = anyway ? null : savedFrom(url, k.extras.recipes);
+    setSaved(same && { recipe: same, sameLink: true, go: () => importLink(true) });
+    if (same) return setErr(null);
     setBusy(true);
     setErr(null);
     const r = await api<{ recipe: ImportedRecipe }>("/api/recipe", { body: { url } });
     setBusy(false);
-    if (r.ok) return setDraft({ title: "Check the recipe", recipe: { ...r.data.recipe, notes: null } });
+    if (r.ok) {
+      const recipe = { ...r.data.recipe, notes: null };
+      return anyway ? setDraft({ title: "Check the recipe", recipe }) : check(recipe);
+    }
     setErr(r.caption ? "The recipe isn’t laid out clearly in that caption. Here it is, so you can tidy it up." : r.error);
     if (r.caption) setText(r.caption);
-    setPicture(r.image ? { url, image: r.image } : null);
+    setPicture(r.images?.length ? { url, images: r.images } : null);
     if (r.code && r.code !== "bad_url" && r.code !== "not_found") setShowText(true);
   }
 
@@ -53,7 +73,8 @@ function NewRecipe() {
       /* no usable link */
     }
     setErr(null);
-    setDraft({ title: "Check the recipe", recipe: { ...r, source_url: source, image_url: source && picture?.url === url ? picture.image : null, notes: null } });
+    const images = source && picture?.url === url ? picture.images : [];
+    check({ ...r, source_url: source, image_url: images[0] ?? null, images, notes: null });
   }
 
   if (draft)
@@ -62,6 +83,7 @@ function NewRecipe() {
         title={draft.title}
         initial={{ recipe: draft.recipe, cookbookIds: book && k.extras.cookbooks.some((b) => b.id === book) ? [book] : [] }}
         saveLabel="Save recipe"
+        askForPhoto
         onCancel={() => setDraft(null)}
         onSave={async ({ recipe, cookbookIds }) => {
           if (!householdId) return;
@@ -104,7 +126,7 @@ function NewRecipe() {
                   <Link2 size={20} aria-hidden />
                   Paste a link
                 </span>
-                <input className="fld" type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" enterKeyHint="go" placeholder="https://" value={url} onChange={(e) => setUrl(e.target.value)} />
+                <input className="fld" type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" enterKeyHint="go" placeholder="https://" value={url} onChange={(e) => (setUrl(e.target.value), setSaved(null))} />
               </label>
               <button type="submit" disabled={busy} className="btn-primary h-[52px] text-base">
                 {busy ? "Reading the page…" : "Get recipe"}
@@ -116,6 +138,26 @@ function NewRecipe() {
               <p role="alert" className="m-0 rounded-2xl bg-warn-tint px-4 py-3 text-sm font-semibold leading-snug text-warn-ink">
                 {err}
               </p>
+            )}
+
+            {saved && (
+              <div role="status" className="card flex flex-col gap-3 p-4">
+                <div className="flex items-center gap-3">
+                  <RecipePhoto recipe={saved.recipe} className="h-[74px] w-[74px] flex-none rounded-2xl" />
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <span className="text-[13px] font-semibold text-muted">{saved.sameLink ? "You already have this one" : "You have one by this name"}</span>
+                    <span className="text-base font-bold leading-tight">{saved.recipe.title}</span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Link href={`/recipes/${saved.recipe.id}`} className="btn-primary h-12 rounded-[14px] text-[15px]">
+                    Open it
+                  </Link>
+                  <button type="button" onClick={saved.go} className="btn-ghost h-12 rounded-[14px] text-[15px]">
+                    Add it anyway
+                  </button>
+                </div>
+              </div>
             )}
 
             {showText ? (

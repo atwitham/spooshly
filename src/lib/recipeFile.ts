@@ -1,5 +1,6 @@
 /** Reads a file of recipes brought over from another app. Pure: takes the file's text, returns data. */
 import { type Ingredient, parseIngredientLine } from "./ingredients";
+import { sameTitle, savedFrom } from "./links";
 import type { Cookbook, Recipe } from "./recipes";
 
 export interface FileRecipe {
@@ -70,8 +71,8 @@ export function readRecipeFile(content: string): FileRecipe[] {
 
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-/** True when Splooshly already has a recipe by this name. */
-export const alreadyHave = (r: Pick<FileRecipe, "title">, saved: Pick<Recipe, "title">[]) => saved.some((s) => key(s.title) === key(r.title));
+/** True when Splooshly already has this recipe: the same name, or the same original link. */
+export const alreadyHave = (r: Pick<FileRecipe, "title" | "source_url">, saved: Pick<Recipe, "title" | "source_url">[]) => saved.some((s) => sameTitle(s.title, r.title)) || !!savedFrom(r.source_url, saved);
 
 export const booksFor = (r: Pick<FileRecipe, "cookbooks">, books: Pick<Cookbook, "id" | "name">[]) =>
   books.filter((b) => r.cookbooks.some((n) => key(n) === key(b.name))).map((b) => b.id);

@@ -98,6 +98,12 @@ export async function markRecipe(id: string, change: Partial<Pick<Recipe, "pinne
   if (error) throw error;
 }
 
+/** Swaps only the photo, so nothing else on the recipe can be overwritten. */
+export async function setRecipePhoto(id: string, image_url: string) {
+  const { error } = await supabase.from("recipes").update({ image_url }).eq("id", id);
+  if (error) throw error;
+}
+
 /** Deletes a recipe; the returned function puts it back, cookbooks and planned meals included. */
 export async function deleteRecipe(recipe: Recipe, cookbookIds: string[], meals: PlannedMeal[]): Promise<() => Promise<void>> {
   const { error } = await supabase.from("recipes").delete().eq("id", recipe.id);
