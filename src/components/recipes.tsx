@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Check, ChefHat, Clock, Minus, Pin, Plus, Star, X } from "lucide-react";
+import { Check, ChefHat, Clock, Minus, Pin, Plus, X } from "lucide-react";
 import { BOOK_ICONS, BookIcon } from "./bookIcons";
 import { useAuth } from "@/lib/AuthProvider";
 import { useKitchen } from "@/lib/KitchenProvider";
@@ -13,6 +13,8 @@ import { type Cookbook, type IngredientStatus, type Recipe, type RecipeMatch, fm
 import { type Measures, type Yield, stepYield, yieldLabel } from "@/lib/measures";
 import { cleanTag } from "@/lib/recipeImport";
 import { SUGGESTED_TAGS, allTags } from "@/lib/recipeFilter";
+import { plainTags } from "@/lib/staple";
+import { RatingBadge } from "./Rating";
 import { StatusChip } from "./ui";
 import Sheet from "./Sheet";
 
@@ -96,12 +98,7 @@ export function RecipeRow({ match, href }: { match: RecipeMatch; href?: string }
               {time}
             </span>
           )}
-          {!!recipe.rating && (
-            <span className="inline-flex items-center gap-1 text-xs font-bold text-warn-ink" aria-label={`Rated ${recipe.rating} out of 5`}>
-              <Star size={13} className="fill-current" aria-hidden />
-              {recipe.rating}
-            </span>
-          )}
+          <RatingBadge recipe={recipe} />
         </span>
         {match.useSoon.length > 0 && <span className="truncate text-xs font-semibold text-warn-ink">Uses up {match.useSoon.map((p) => p.name).join(", ")}</span>}
       </span>
@@ -299,26 +296,13 @@ export function ServingsStepper({ y, times, onChange }: { y: Yield; times: numbe
   );
 }
 
-/** Tap a star to rate, tap it again to clear. */
-export function Stars({ value, onRate }: { value: number | null | undefined; onRate: (n: number | null) => void }) {
-  return (
-    <div role="group" aria-label="Your rating" className="-ml-2 flex">
-      {[1, 2, 3, 4, 5].map((n) => (
-        <button key={n} type="button" aria-label={`${n} star${n === 1 ? "" : "s"}`} aria-pressed={value === n} onClick={() => onRate(value === n ? null : n)} className="flex h-11 w-10 items-center justify-center">
-          <Star size={26} strokeWidth={1.8} aria-hidden className={n <= (value ?? 0) ? "fill-[#F5A524] text-[#F5A524]" : "text-[#A9B5AC]"} />
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** Tags as toggles: the ones in use, a few suggestions, and room for your own. */
 export function TagPicker({ selected, onChange }: { selected: string[]; onChange: (tags: string[]) => void }) {
   const k = useKitchen();
   const [text, setText] = useState("");
   const has = (t: string) => selected.some((x) => x.toLowerCase() === t.toLowerCase());
   const toggle = (t: string) => onChange(has(t) ? selected.filter((x) => x.toLowerCase() !== t.toLowerCase()) : [...selected, t]);
-  const offered = Array.from(new Map([...selected, ...allTags(k.extras.recipes), ...SUGGESTED_TAGS].map((t) => [t.toLowerCase(), t])).values()).slice(0, 24);
+  const offered = Array.from(new Map(plainTags([...selected, ...allTags(k.extras.recipes), ...SUGGESTED_TAGS]).map((t) => [t.toLowerCase(), t])).values()).slice(0, 24);
   const add = () => {
     const t = cleanTag(text);
     if (t && !has(t)) onChange([...selected, t]);
