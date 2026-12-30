@@ -108,7 +108,18 @@ export function applySynonyms(s: string) {
 }
 
 /** The words that decide which food this is. Falls back to all words if every word is soft. */
+const coreSeen = new Map<string, readonly string[]>();
 export function coreTokens(name: string): string[] {
+  // Every ingredient is compared with every product, so the same few hundred names come by thousands of times.
+  let t = coreSeen.get(name);
+  if (!t) {
+    if (coreSeen.size > 5000) coreSeen.clear();
+    coreSeen.set(name, (t = readCore(name)));
+  }
+  return t.slice();
+}
+
+function readCore(name: string): string[] {
   const all = tokens(applySynonyms(name)).filter((w) => !/^\d+$/.test(w));
   const core = all.filter((w) => !SOFT.has(w));
   return Array.from(new Set(core.length ? core : all));

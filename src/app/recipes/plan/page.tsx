@@ -3,15 +3,16 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { format } from "date-fns";
-import { Check, ChevronLeft, ChevronRight, Pencil, Plus, ShoppingCart, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Pencil, Plus, ShoppingCart, Sparkles, X } from "lucide-react";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { parseDay, todayISO } from "@/lib/dates";
 import { removeMeal } from "@/lib/extras";
 import { readYield, yieldLabel } from "@/lib/measures";
 import { type MealOnPlan, mealsOn, planDays, planNeeds } from "@/lib/plan";
-import { type Recipe, checkRecipe } from "@/lib/recipes";
+import { type IngredientStatus, type Recipe, checkRecipe } from "@/lib/recipes";
 import { BackButton, Spinner, StatusChip } from "@/components/ui";
 import { RecipePhoto } from "@/components/recipes";
+import ChooseMeals from "@/components/ChooseMeals";
 import ShopSheet from "@/components/ShopSheet";
 import { PickRecipeSheet, PlanSheet, dayName } from "@/components/PlanMeal";
 import { planMeal } from "@/lib/extras";
@@ -22,6 +23,9 @@ export default function PlanPage() {
   const { householdId, user } = useAuth();
   const k = useKitchen();
   const [shop, setShop] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  // What the meals just chosen still need, offered once they're on the plan.
+  const [chosen, setChosen] = useState<{ items: IngredientStatus[]; meals: number } | null>(null);
   const [week, setWeek] = useState(0);
   const [pick, setPick] = useState<string | null>(null);
   const [edit, setEdit] = useState<MealOnPlan | null>(null);
@@ -66,6 +70,17 @@ export default function PlanPage() {
           <DatabaseStep what="The meal plan" file={k.extras.ready ? "2026-12-28_meals_pins_ratings_tags.sql" : undefined} />
         ) : (
           <>
+            <button type="button" onClick={() => setChoosing(true)} className="flex min-h-[72px] items-center gap-3.5 rounded-[22px] bg-ink px-4 py-3 text-left text-white active:opacity-90">
+              <span className="flex h-11 w-11 flex-none items-center justify-center rounded-2xl bg-accent text-ink">
+                <Sparkles size={22} aria-hidden />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-base font-bold">Choose for me</span>
+                <span className="text-[13px] leading-snug text-on-dark-muted">Say how many meals and what you’re in the mood for</span>
+              </span>
+              <ChevronRight size={20} className="flex-none text-accent" aria-hidden />
+            </button>
+
             <div className="flex items-center justify-between">
               <button type="button" aria-label="Earlier week" onClick={() => setWeek(week - 1)} className="btn-ghost h-11 w-11">
                 <ChevronLeft size={22} aria-hidden />
@@ -143,6 +158,17 @@ export default function PlanPage() {
       </main>
       {pick && <PickRecipeSheet day={pick} onPick={(r) => add(r, pick)} onClose={() => setPick(null)} />}
       {shop && <ShopSheet items={toBuy} meals={toCook.length} onClose={() => setShop(false)} />}
+      {choosing && (
+        <ChooseMeals
+          onClose={() => setChoosing(false)}
+          onAdded={(items, meals) => {
+            setChoosing(false);
+            setWeek(0);
+            if (items.length) setChosen({ items, meals });
+          }}
+        />
+      )}
+      {chosen && <ShopSheet items={chosen.items} meals={chosen.meals} onClose={() => setChosen(null)} />}
       {edit && <PlanSheet recipe={edit.recipe} meal={edit.meal} onClose={() => setEdit(null)} />}
     </div>
   );
