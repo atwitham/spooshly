@@ -6,6 +6,7 @@ import { amountLabel, parseIngredientLine, parseIngredientList } from "../src/li
 import { minutesFromIso, recipeFromHtml, recipeFromText } from "../src/lib/recipeImport";
 import { bookCover, checkRecipe, rankRecipes, type KitchenView, type Recipe } from "../src/lib/recipes";
 import { alreadyHave, booksFor, readRecipeFile } from "../src/lib/recipeFile";
+import { findPlayButton, removePlayButton } from "../src/lib/playButton";
 import { parseReceipt } from "../src/lib/receipt";
 import { checkUrl, isPublicAddress } from "../src/lib/server/fetchPage";
 import { flattenLight, targetSize } from "../src/lib/imagePrep";
@@ -214,4 +215,59 @@ test("a cookbook's cover is a pinned recipe's photo, then the best rated, then t
   assert.equal(bookCover("x", entries, [{ ...a, rating: 5 }, b, c])?.id, "a");
   assert.equal(bookCover("x", entries, [{ ...a, rating: 5 }, { ...b, pinned: true }, c])?.id, "b");
   assert.equal(bookCover("y", entries, [a, b, c]), null);
+});
+
+const IG = (caption: string, extra = "") => `<html><head><title>Cook on Instagram: &quot;${caption}&quot;</title>
+<meta property="og:title" content="Cook on Instagram: &quot;${caption}&quot;" />
+<meta property="og:image" content="https://scontent.cdninstagram.com/v/a.jpg?x=1&amp;y=2" />
+<meta property="og:description" content="1,204 likes, 33 comments - cook on May 1, 2026: &quot;${caption.slice(0, 40)}" /></head><body>${extra}</body></html>`;
+
+test("an Instagram caption becomes a recipe, without the comments", () => {
+  const url = "https://www.instagram.com/reel/abc";
+  const comments = "<div>Ingredients</div><div>1 cup x</div><div>2 cups y</div><div>3 cups z</div><div>Method</div><div>This looks so good I am making it tonight</div>";
+  const r = recipeFromHtml(IG("Crispy Chicken Tacos 🌮🔥 The best ones!\n\nFollow @cook for more\n\n🛒 INGREDIENTS (makes 4):\n- 1 lb chicken\n• 2 tbsp olive oil\nFor the sauce:\n1/2 cup sour cream\nsalt\n\n👩‍🍳 Method 👇\n1. Season the chicken and cook it through.\n2. Fill the tacos.\n\n#tacos #dinner", comments), url)!;
+  assert.equal(r.title, "Crispy Chicken Tacos 🌮🔥 The best ones!");
+  assert.equal(r.source_url, url);
+  assert.equal(r.image_url, "https://scontent.cdninstagram.com/v/a.jpg?x=1&y=2");
+  assert.deepEqual(r.ingredients.map((i) => i.text), ["1 lb chicken", "2 tbsp olive oil", "1/2 cup sour cream", "salt"]);
+  assert.equal(r.ingredients[2].group, "For the sauce");
+  assert.deepEqual(r.steps, ["Season the chicken and cook it through.", "Fill the tacos."]);
+});
+
+test("an Instagram caption without headings, and one without a recipe", () => {
+  const url = "https://www.instagram.com/p/abc/";
+  const r = recipeFromHtml(IG("Easy lasagna soup\nMy kids ask for this one.\n1 lb ground beef\n4 cups broth\n8 oz noodles\nBrown the beef in a large pot over medium heat, then drain off most of the fat.\nAdd the rest and simmer for 15 minutes."), url)!;
+  assert.equal(r.title, "Easy lasagna soup");
+  assert.equal(r.ingredients.length, 3);
+  assert.equal(r.steps.length, 2);
+  assert.equal(recipeFromHtml(IG("Comment TACO and I’ll send you the recipe!"), url), null);
+});
+
+test("Instagram's play button comes off, and other photos are left alone", () => {
+  const w = 400, h = 400;
+  const plain = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const v = 120 + 50 * Math.sin(x / 9) * Math.cos(y / 11);
+    plain.set([v + 30, v, v * 0.6, 255], (y * w + x) * 4);
+  }
+  const c = 199.5, r = w * 0.1392;
+  const drawn = plain.slice();
+  const triangle = (x: number, y: number) => x > c - 17 && x < c + 22 && Math.abs(y - c) < (c + 22 - x) * 0.56;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    if (Math.hypot(x - c, y - c) > r) continue;
+    for (let k = 0; k < 3; k++) drawn[i + k] = triangle(x, y) ? 255 : plain[i + k] * 0.6;
+  }
+  assert.ok(Math.abs(findPlayButton({ data: drawn, width: w, height: h })! - r) < 3);
+  assert.ok(removePlayButton({ data: drawn, width: w, height: h }));
+  let off = 0, n = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const d = Math.hypot(x - c, y - c);
+    if (d > r + 6 || Math.abs(d - r) < 5 || (Math.abs(x - c) < 30 && Math.abs(y - c) < 30)) continue;
+    off = Math.max(off, Math.abs(drawn[(y * w + x) * 4 + 1] - plain[(y * w + x) * 4 + 1]));
+    n++;
+  }
+  assert.ok(n > 3000 && off <= 2, `off by ${off}`);
+  assert.equal(findPlayButton({ data: drawn, width: w, height: h }), null);
+  assert.equal(removePlayButton({ data: plain, width: w, height: h }), false);
 });

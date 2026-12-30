@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Camera, ExternalLink, Plus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Camera, ClipboardPaste, ExternalLink, Plus, X } from "lucide-react";
 import { type Ingredient, parseIngredientLine } from "@/lib/ingredients";
 import type { RecipeInput } from "@/lib/extras";
 import { FullScreen, centerOnFocus } from "./ui";
 import { useAuth } from "@/lib/AuthProvider";
 import { useKitchen } from "@/lib/KitchenProvider";
-import { keepOwnCopy, savePhoto, shrinkPhoto } from "@/lib/recipePhoto";
+import { cleanCover, isOurs, keepOwnCopy, pastedPhoto, savePhoto } from "@/lib/recipePhoto";
+import PhotoCropper from "./PhotoCropper";
 import { CookbookPicker, RecipePhoto, TagPicker } from "./recipes";
 
 export interface EditorDraft {
@@ -69,17 +70,32 @@ export default function RecipeEditor({
   const preview = photo?.startsWith("blob:") ? photo : null;
   useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview]);
 
-  async function pickPhoto(file: File | undefined) {
-    if (!file) return;
-    try {
-      const small = await shrinkPhoto(file);
-      setPicked(small);
-      setPhoto(URL.createObjectURL(small));
-      setErr(null);
-    } catch {
-      setErr("That photo couldn’t be opened. Try another one.");
-    }
-  }
+  const [cropping, setCropping] = useState<Blob | null>(null);
+  const [canPaste, setCanPaste] = useState(false);
+  useEffect(() => setCanPaste(!!navigator.clipboard?.read), []);
+  // Instagram's picture for a video has a play button on it: take that off right away.
+  const [cleaning, setCleaning] = useState(false);
+  const shown = useRef(photo);
+  shown.current = photo;
+  useEffect(() => {
+    const url = r0.image_url;
+    if (!url || !/^https?:/i.test(url) || isOurs(url) || !/(^|\.)instagram\.com$/i.test(hostOf(r0.source_url ?? ""))) return;
+    let gone = false;
+    setCleaning(true);
+    cleanCover(url).then((b) => {
+      if (gone) return;
+      setCleaning(false);
+      // Unless another photo was chosen meanwhile.
+      if (!b || shown.current !== url) return;
+      setPicked(b);
+      setPhoto(URL.createObjectURL(b));
+    });
+    return () => {
+      gone = true;
+    };
+  }, [r0.image_url, r0.source_url]);
+  // When that didn't work, say how to get a clean one.
+  const fromInstagram = /(^|\.)instagram\.com$/i.test(hostOf(link)) && !picked && !(photo && isOurs(photo));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -122,7 +138,7 @@ export default function RecipeEditor({
         Cancel
       </button>
       <h1 className="d m-0 truncate text-[19px] font-extrabold">{title}</h1>
-      <button type="button" onClick={save} disabled={busy} className="btn-primary h-11 rounded-[14px] px-[18px] text-[15px]">
+      <button type="button" onClick={save} disabled={busy || cleaning} className="btn-primary h-11 rounded-[14px] px-[18px] text-[15px]">
         Save
       </button>
     </header>
@@ -134,7 +150,7 @@ export default function RecipeEditor({
           {err}
         </p>
       )}
-      <button type="button" onClick={save} disabled={busy} className="btn-primary h-[54px] w-full rounded-[18px] text-base shadow-glow">
+      <button type="button" onClick={save} disabled={busy || cleaning} className="btn-primary h-[54px] w-full rounded-[18px] text-base shadow-glow">
         {busy ? "Saving…" : saveLabel}
       </button>
     </>
@@ -144,21 +160,51 @@ export default function RecipeEditor({
 
   return (
     <FullScreen header={header} footer={footer}>
+      {cropping && (
+        <PhotoCropper
+          file={cropping}
+          onCancel={() => setCropping(null)}
+          onDone={(b) => {
+            setPicked(b);
+            setPhoto(URL.createObjectURL(b));
+            setCropping(null);
+            setErr(null);
+          }}
+        />
+      )}
       <div className="flex flex-col gap-5 px-5 pb-6 pt-2">
         <div className="flex flex-col gap-2">
           {photo && <RecipePhoto key={photo} recipe={{ title: name, image_url: photo }} className="h-44 w-full rounded-[22px]" />}
-          <input ref={picker} type="file" accept="image/*" className="hidden" aria-label="Recipe photo" onChange={(e) => (pickPhoto(e.target.files?.[0]), (e.target.value = ""))} />
-          <div className="flex gap-2">
+          <input ref={picker} type="file" accept="image/*,video/*" className="hidden" aria-label="Recipe photo" onChange={(e) => (setCropping(e.target.files?.[0] ?? null), (e.target.value = ""))} />
+          <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => picker.current?.click()} className="btn-ghost h-11 gap-2 rounded-[14px] px-4 text-[15px]">
               <Camera size={18} aria-hidden />
               {photo ? "Change photo" : "Add photo"}
             </button>
+            {canPaste && (
+              <button
+                type="button"
+                className="btn-ghost h-11 gap-2 rounded-[14px] px-4 text-[15px]"
+                onClick={async () => {
+                  const p = await pastedPhoto();
+                  if (p) {
+                    setErr(null);
+                    setCropping(p);
+                  } else setErr("There’s no photo to paste. Copy one first, or tap Add photo.");
+                }}
+              >
+                <ClipboardPaste size={18} aria-hidden />
+                Paste
+              </button>
+            )}
             {photo && (
               <button type="button" onClick={() => (setPicked(null), setPhoto(null))} className="h-11 px-3 text-[15px] font-bold text-muted">
                 Remove
               </button>
             )}
           </div>
+          {cleaning && <p className="m-0 text-[13px] text-muted">Taking the play button off…</p>}
+          {fromInstagram && !cleaning && <p className="m-0 text-[13px] leading-snug text-muted">{photo ? "Instagram puts a play button on its picture. For a clean one, " : "For a photo, "}pause the video on the dish, take a screenshot and add it here. A saved video works too.</p>}
         </div>
         <label className="flex flex-col gap-1.5">
           <span className="lbl">Recipe name</span>

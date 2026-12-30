@@ -25,6 +25,8 @@ function NewRecipe() {
   const [showText, setShowText] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // A video page can have a picture even when the recipe has to be pasted in.
+  const [picture, setPicture] = useState<{ url: string; image: string } | null>(null);
   const book = params.get("cookbook");
 
   async function importLink() {
@@ -35,7 +37,9 @@ function NewRecipe() {
     const r = await api<{ recipe: ImportedRecipe }>("/api/recipe", { body: { url } });
     setBusy(false);
     if (r.ok) return setDraft({ title: "Check the recipe", recipe: { ...r.data.recipe, notes: null } });
-    setErr(r.error);
+    setErr(r.caption ? "The recipe isn’t laid out clearly in that caption. Here it is, so you can tidy it up." : r.error);
+    if (r.caption) setText(r.caption);
+    setPicture(r.image ? { url, image: r.image } : null);
     if (r.code && r.code !== "bad_url" && r.code !== "not_found") setShowText(true);
   }
 
@@ -49,7 +53,7 @@ function NewRecipe() {
       /* no usable link */
     }
     setErr(null);
-    setDraft({ title: "Check the recipe", recipe: { ...r, source_url: source, notes: null } });
+    setDraft({ title: "Check the recipe", recipe: { ...r, source_url: source, image_url: source && picture?.url === url ? picture.image : null, notes: null } });
   }
 
   if (draft)
