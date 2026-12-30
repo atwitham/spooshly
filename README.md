@@ -11,7 +11,8 @@ A kitchen and home inventory app for you and your wife, installed straight to yo
 - **Meat usage analytics**: pick 1, 3, 9, or 12 months and see average pounds-per-week consumed, per meat type, based on real removal history.
 - **Recipe box**: paste a link and Splooshly saves the ingredients, the steps and the original link. Group recipes into your own cookbooks, paste text, or write one yourself.
 - **What can I make?**: saved recipes ranked by what's in the kitchen, with what's missing one tap from the shopping list. Recipes that use food expiring this week come first.
-- **Servings and measures**: change how many a recipe is for and every amount follows, rounded to amounts you can measure. Switch any recipe to US or metric, oven temperatures and pan sizes included.
+- **Servings and measures**: change how many a recipe is for and every amount follows, rounded to amounts you can measure. Switch any recipe to US or metric, oven temperatures and pan sizes included. Settings › Measurements sets it for recipes, cook mode and the shopping list, kept with each person's sign-in.
+- **Names you can shop by**: the list shows a plain product name (Fresh Parsley), with the amount and how it's prepared in small print. Amounts are saved as the recipe wrote them and converted when shown. The rules are in `src/lib/shopName.ts`.
 - **Choose for me** (on the meal plan): say how many meals and the mood (cheap, fast and easy, favorites, something new or a mix), then keep or swap each one. Prices are estimates from `src/lib/prices.ts`; food in the kitchen counts as free. Nothing is saved until **Add to my plan**.
 - **Meal plan**: put recipes on a day for any number of people. **Shop for the week** makes one list for every meal, minus what's in the kitchen.
 - **Cook mode**: one big step at a time, timers from the recipe, and a screen that stays on.

@@ -3,7 +3,8 @@
  */
 import { daysUntil } from "./dates";
 import { ingredientBase, type Ingredient } from "./ingredients";
-import { type Measures, listAmount, scaleIngredients } from "./measures";
+import { scaleIngredients } from "./measures";
+import { fullName, shopItem } from "./shopName";
 import { coreTokens, matchProduct, type NameMatch } from "./match";
 import { type Package, type Product, type ShoppingListItem, hasRealExpiry } from "./types";
 import { fmtNum, formatQty, toBase, unitKind } from "./units";
@@ -114,8 +115,13 @@ export function ingredientStatus(ing: Ingredient, v: KitchenView): IngredientSta
   const usable = (p: Package) => !hasRealExpiry(p.category) || (daysUntil(p.expiration_date, now) ?? 0) >= 0;
   const stocked = new Set(v.packages.filter(usable).map((p) => p.product_id));
   // Between equally good names, the one that's in stock wins.
-  const m = matchProduct(ing.name, v.products, v.matches, "recipe", { prefer: (p) => (stocked.has(p.id) ? 1 : 0) });
-  const onList = v.list.some((l) => !l.checked && ((m.product && l.product_id === m.product.id) || sameFood(l.item_name, ing.name)));
+  const find = (name: string) => matchProduct(name, v.products, v.matches, "recipe", { prefer: (p) => (stocked.has(p.id) ? 1 : 0) });
+  const full = fullName(ing.name, ing.text);
+  let m = find(ing.name);
+  // "chicken or vegetable broth" isn't chicken.
+  if (full !== ing.name && !m.confirmed) m = find(full);
+  const title = shopItem(ing).title;
+  const onList = v.list.some((l) => !l.checked && ((m.product && l.product_id === m.product.id) || l.item_name.toLowerCase() === title.toLowerCase() || sameFood(l.item_name, title) || sameFood(l.item_name, full)));
   const base = { ingredient: ing, product: m.product, confirmed: m.confirmed, onList };
 
   const all = m.product ? v.packages.filter((p) => p.product_id === m.product!.id) : [];
@@ -197,10 +203,6 @@ export function rankRecipes(recipes: Recipe[], v: KitchenView): RecipeMatch[] {
         have(b) - have(a) ||
         a.recipe.title.localeCompare(b.recipe.title)
     );
-}
-
-export function listLabel(i: Ingredient, measures: Measures = "original") {
-  return listAmount(i, measures);
 }
 
 export function fmtMinutes(m: number | null) {

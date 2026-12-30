@@ -7,7 +7,7 @@ import { useKitchen } from "@/lib/KitchenProvider";
 import { clock, timersIn } from "@/lib/cook";
 import { convertText, readYield, showIngredient, stepsNameAmounts, yieldLabel } from "@/lib/measures";
 import { Spinner } from "@/components/ui";
-import { useMeasures } from "@/components/recipes";
+import { useMeasures } from "@/lib/useMeasures";
 import CookedSheet from "@/components/CookedSheet";
 import Sheet from "@/components/Sheet";
 
@@ -56,7 +56,7 @@ export default function CookPage() {
   const router = useRouter();
   const k = useKitchen();
   const awake = useAwake();
-  const [measures] = useMeasures();
+  const { measures } = useMeasures();
   const [at, setAt] = useState(0);
   const [timers, setTimers] = useState<Running[]>([]);
   const [, tick] = useState(0);
