@@ -705,6 +705,7 @@ export interface Person {
   display_name: string | null;
   email: string | null;
   is_me: boolean;
+  avatar_url?: string | null;
 }
 export interface Invite {
   id: string;
@@ -713,7 +714,12 @@ export interface Invite {
   display_name: string | null;
   created_at: string;
   accepted_at: string | null;
+  /** The secret part of the invite's link. */
+  token?: string;
 }
+
+/** Links stop working after 30 days, as the database step says. */
+export const inviteExpired = (i: Pick<Invite, "created_at">) => Date.now() - Date.parse(i.created_at) > 30 * 86400000;
 
 const needsInviteSql = (msg: string) =>
   /household_invites|household_people|accept_household_invite|schema cache|does not exist/i.test(msg);
@@ -723,20 +729,30 @@ export async function fetchHousehold(householdId: string) {
     supabase.rpc("household_people"),
     supabase.from("household_invites").select("*").eq("household_id", householdId).is("accepted_at", null).order("created_at"),
   ]);
-  if (people.error && needsInviteSql(people.error.message)) return { ready: false as const };
+  if (people.error && needsInviteSql(people.error.message)) return { ready: false, people: [] as Person[], invites: [] as Invite[] };
   if (people.error) throw people.error;
   if (invites.error) throw invites.error;
-  return { ready: true as const, people: (people.data ?? []) as Person[], invites: (invites.data ?? []) as Invite[] };
+  const list = (people.data ?? []) as Person[];
+  // Invite links, names and photos came together, in 2026-12-30_invites_and_profiles.sql.
+  return { ready: list.every((p) => "avatar_url" in p), people: list, invites: (invites.data ?? []) as Invite[] };
 }
 
-export async function createInvite(householdId: string, email: string, name: string, userId: string | null) {
+/** Makes an invite, or gives back the one already waiting for that email. A link past its 30 days is made new. */
+export async function createInvite(householdId: string, email: string, name: string, userId: string | null): Promise<Invite> {
   const clean = email.trim().toLowerCase();
-  const { error } = await supabase
-    .from("household_invites")
-    .insert({ household_id: householdId, email: clean, display_name: name.trim() || null, invited_by: userId });
-  // Already invited: that's fine, just share the link again.
-  if (error && !/duplicate|unique/i.test(error.message)) throw error;
-  return clean;
+  for (let n = 0; ; n++) {
+    const made = await supabase
+      .from("household_invites")
+      .insert({ household_id: householdId, email: clean, display_name: name.trim() || null, invited_by: userId })
+      .select()
+      .single();
+    if (!made.error) return made.data as Invite;
+    if (n > 0 || !/duplicate|unique/i.test(made.error.message)) throw made.error;
+    const { data, error } = await supabase.from("household_invites").select("*").eq("household_id", householdId).eq("email", clean).is("accepted_at", null).single();
+    if (error) throw error;
+    if (!inviteExpired(data as Invite)) return data as Invite;
+    await cancelInvite((data as Invite).id);
+  }
 }
 
 export async function cancelInvite(id: string) {
@@ -744,8 +760,12 @@ export async function cancelInvite(id: string) {
   if (error) throw error;
 }
 
-export function inviteLink(email: string) {
-  return `${window.location.origin}/login?invite=1&email=${encodeURIComponent(email)}`;
+export const inviteLink = (i: Invite) => `${window.location.origin}/join/${i.token}`;
+
+/** Changes this person's own name and photo. The database lets nobody change someone else's. */
+export async function updateMyProfile(name: string, avatarUrl: string | null) {
+  const { error } = await supabase.rpc("update_my_profile", { new_name: name.trim(), new_avatar: avatarUrl });
+  if (error) throw new Error(/1 to 40/.test(error.message) ? error.message : "That didn’t save. Check your internet and try again.");
 }
 
 // ---------------------------------------------------------------------------

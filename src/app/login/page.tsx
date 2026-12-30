@@ -32,6 +32,14 @@ export default function LoginPage() {
     }
   }, []);
 
+  /** Splooshly's free email service only writes to its owner, so say what works instead. */
+  function say(message: string, reset = false) {
+    if (/not authorized|sending .*email/i.test(message))
+      return reset ? "Splooshly can’t email this address a reset link. Ask the person who runs your kitchen for help." : "New people join with an invite. Ask someone in the kitchen to send you one from Settings › Household, then open its link.";
+    if (/rate limit/i.test(message)) return "Too many emails were sent just now. Try again in an hour.";
+    return message;
+  }
+
   function switchMode(m: Mode) {
     setMode(m);
     setError(null);
@@ -61,7 +69,7 @@ export default function LoginPage() {
         const { data, error } = await supabase.auth.signUp({ email: em, password, options: { emailRedirectTo: window.location.origin } });
         if (error) {
           if (/already|registered|exists/i.test(error.message)) setExists(true);
-          else setError(error.message);
+          else setError(say(error.message));
         } else if (data.user && (data.user.identities?.length ?? 0) === 0) {
           // Supabase's quiet "this email already has an account" (no email is sent).
           setExists(true);
@@ -72,7 +80,7 @@ export default function LoginPage() {
         // With a session, email confirmation is off and they're signed in already.
       } else {
         const { error } = await supabase.auth.resetPasswordForEmail(em, { redirectTo: `${window.location.origin}/reset-password` });
-        if (error) setError(error.message);
+        if (error) setError(say(error.message, true));
         else setSent({ kind: "reset", email: em });
       }
     } finally {
@@ -83,7 +91,7 @@ export default function LoginPage() {
   async function resend(to = sent?.email ?? email.trim()) {
     setError(null);
     const { error } = await supabase.auth.resend({ type: "signup", email: to, options: { emailRedirectTo: window.location.origin } });
-    if (error) setError(error.message);
+    if (error) setError(say(error.message));
     else {
       setResent(true);
       if (!sent) setSent({ kind: "confirm", email: to });

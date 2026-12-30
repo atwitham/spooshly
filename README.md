@@ -109,16 +109,16 @@ You'll need two free accounts: **Supabase** (database, login, photo storage) and
 
 ### Step 4 — Create your household and sign in
 
-1. Open the Vercel URL on your phone, tap **New here? Create an account**, and sign up with your email. Do the same on your wife's phone.
-2. Back in Supabase, go to **Authentication → Users** and copy both of your **User UID** values.
-3. In the Supabase **SQL Editor**, run this (swap in your real UUIDs):
+1. Open the Vercel URL on your phone, tap **New here? Create an account**, and sign up with your email.
+2. Back in Supabase, go to **Authentication → Users** and copy your **User UID**.
+3. In the Supabase **SQL Editor**, run this (swap in your real UUID):
    ```sql
    insert into households (id, name) values ('11111111-1111-1111-1111-111111111111', 'Our Kitchen');
    insert into household_members (user_id, household_id, display_name) values
-     ('<your-user-id>', '11111111-1111-1111-1111-111111111111', 'Alec'),
-     ('<wife-user-id>', '11111111-1111-1111-1111-111111111111', 'Wife');
+     ('<your-user-id>', '11111111-1111-1111-1111-111111111111', 'Your name');
    ```
-4. Reload the app on both phones. You'll now see the same shared inventory.
+4. Run the files in `supabase/migrations`, oldest first, the same way (skip the ones ending in UNDO). Reload the app.
+5. Invite everyone else from **Settings › Household**. Each person gets their own link (`/join/…`), chooses a password there and is in. No confirmation email is needed: Supabase's free email service only delivers to the project's own Supabase team, so the invite link confirms the address instead (`supabase/migrations/2026-12-30_invites_and_profiles.sql`). For the same reason, "Forgot password" only reaches the owner unless you add your own mail service in Supabase.
 
 ### Step 5 — Add it to your iPhone home screen
 
