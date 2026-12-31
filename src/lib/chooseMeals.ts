@@ -3,6 +3,7 @@
  * Everything it says about a pick comes from the recipe, the kitchen or their
  * own ratings; nothing is sent anywhere. Pure, with a seed so it can be tested.
  */
+import { allIngredients } from "./ingredients";
 import { timersIn } from "./cook";
 import { addDaysISO, todayISO } from "./dates";
 import { coreTokens } from "./match";
@@ -86,11 +87,11 @@ export function effortOf(r: Recipe): { effort: number; slow: boolean } {
   const text = `${r.title} ${r.steps.join(" ")}`;
   const timers = minutesIn(r);
   const slow = /crock ?-?pot|slow ?-?cook/i.test(text);
-  const work = 5 + r.ingredients.length * 1.2 + r.steps.length * 2;
+  const work = 5 + allIngredients(r.ingredients).length * 1.2 + r.steps.length * 2;
   // The slow cooker does the waiting.
   if (slow) return { effort: Math.min(work, 60), slow };
   if (r.total_minutes) return { effort: r.total_minutes, slow };
-  if (!r.steps.length) return { effort: 70 + r.ingredients.length, slow };
+  if (!r.steps.length) return { effort: 70 + allIngredients(r.ingredients).length, slow };
   return { effort: Math.max(work, timers.reduce((a, b) => a + b, 0)) + 8, slow };
 }
 
@@ -136,7 +137,7 @@ export function mealOptions(recipes: Recipe[], entries: CookbookEntry[], books: 
       const cooked = meals.filter((m) => m.recipe_id === r.id && m.cooked_at).length;
       const stars = isStaple(r) ? 1 : r.rating === 5 ? 0.9 : r.rating === 4 ? 0.75 : r.rating === 3 ? 0.35 : null;
       const other = (r.pinned ? 0.7 : 0) || (cooked > 1 ? 0.6 : cooked ? 0.45 : 0);
-      const text = `${r.title} ${r.ingredients.map((i) => i.name).join(" ")}`.toLowerCase().replace(/(?:fish|oyster) sauce/g, "");
+      const text = `${r.title} ${allIngredients(r.ingredients).map((i) => i.name).join(" ")}`.toLowerCase().replace(/(?:fish|oyster) sauce/g, "");
       return {
         recipe: r,
         match,
@@ -149,7 +150,7 @@ export function mealOptions(recipes: Recipe[], entries: CookbookEntry[], books: 
         dish: DISHES.find(([, re]) => re.test(r.title))?.[0] ?? "other",
         protein: PROTEINS.find((p) => r.title.toLowerCase().includes(p)) ?? PROTEINS.find((p) => text.includes(p)) ?? "none",
         words: new Set(tokens(r.title).filter((w) => !FILLER.has(w))),
-        foods: new Set(r.ingredients.flatMap((i) => coreTokens(i.name)).filter((w) => !EVERYWHERE.has(w))),
+        foods: new Set(allIngredients(r.ingredients).flatMap((i) => coreTokens(i.name)).filter((w) => !EVERYWHERE.has(w))),
       };
     });
   return { options, lately };
@@ -265,8 +266,8 @@ function why({ option: o, mood }: MealPick, all: MealPick[], liked: Option[]): s
   if (mood === "easy") {
     if (o.slow) return "The slow cooker does most of the work";
     if (r.total_minutes) return `Ready in ${fmtMinutes(r.total_minutes)}`;
-    if (!r.steps.length) return `${r.ingredients.length} ingredients, but no steps saved`;
-    return `${r.ingredients.length} ingredients and ${r.steps.length} step${r.steps.length === 1 ? "" : "s"}, no time given`;
+    if (!r.steps.length) return `${allIngredients(r.ingredients).length} ingredients, but no steps saved`;
+    return `${allIngredients(r.ingredients).length} ingredients and ${r.steps.length} step${r.steps.length === 1 ? "" : "s"}, no time given`;
   }
   if (mood === "favorites") {
     if (isStaple(r)) return "A House Staple";

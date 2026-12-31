@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Camera, ClipboardPaste, ExternalLink, Plus, X } from "lucide-react";
-import { type Ingredient, parseIngredientLine } from "@/lib/ingredients";
+import { type Ingredient, looksRunTogether, parseIngredientLine, showFractions, splitRows } from "@/lib/ingredients";
 import type { RecipeInput } from "@/lib/extras";
 import { FullScreen, centerOnFocus } from "./ui";
 import { useAuth } from "@/lib/AuthProvider";
@@ -10,7 +10,7 @@ import { useKitchen } from "@/lib/KitchenProvider";
 import { findPhoto, isOurs, keepOwnCopy, pastedPhoto, savePhoto } from "@/lib/recipePhoto";
 import { isInstagram } from "@/lib/recipeImport";
 import PhotoCropper from "./PhotoCropper";
-import { CookbookPicker, RecipePhoto, TagPicker } from "./recipes";
+import { CookbookPicker, RanTogether, RecipePhoto, TagPicker } from "./recipes";
 
 export interface EditorDraft {
   recipe: RecipeInput;
@@ -62,6 +62,11 @@ export default function RecipeEditor({
   const [minutes, setMinutes] = useState(r0.total_minutes ? String(r0.total_minutes) : "");
   const [lines, setLines] = useState<Line[]>(() => (r0.ingredients.length ? toLines(r0.ingredients) : [{ id: nextId++, text: "", group: null, from: [] }]));
   const [steps, setSteps] = useState<{ id: number; text: string }[]>(() => (r0.steps.length ? r0.steps : [""]).map((text) => ({ id: nextId++, text })));
+  /** The lines before and after "Split them up", so it can be undone. */
+  const [unsplit, setUnsplit] = useState<{ before: Line[]; after: Line[] } | null>(null);
+  const split = (before: Line[], after: Line[]) => (setLines(after), setUnsplit({ before, after }));
+  /** The ingredient or step being typed in. */
+  const [typing, setTyping] = useState<number | null>(null);
   const [notes, setNotes] = useState(r0.notes ?? "");
   const [books, setBooks] = useState(initial.cookbookIds);
   const [tags, setTags] = useState(r0.tags ?? []);
@@ -281,6 +286,19 @@ export default function RecipeEditor({
 
         <section className="flex flex-col gap-2">
           <h2 className="lbl m-0">Ingredients · one per line</h2>
+          {lines.some((l) => looksRunTogether(l.text)) ? (
+            <RanTogether onSplit={() => split(lines, splitRows(lines, (text, group) => ({ id: nextId++, text, group, from: [] })))} />
+          ) : (
+            // Until a line is changed: undoing after that would lose the change.
+            unsplit?.after === lines && (
+              <div role="status" className="flex min-h-[52px] items-center gap-3 rounded-2xl bg-primary-tint pl-4 pr-1.5">
+                <span className="flex-1 text-sm font-semibold">Now {lines.length} separate ingredients</span>
+                <button type="button" onClick={() => (setLines(unsplit.before), setUnsplit(null))} className="h-11 px-3 text-[15px] font-bold text-primary-press">
+                  Undo
+                </button>
+              </div>
+            )
+          )}
           {lines.map((l, i) => (
             <div key={l.id} className="flex flex-col gap-2">
               {l.group && l.group !== lines[i - 1]?.group && <span className="mt-1 text-sm font-bold">{l.group}</span>}
@@ -289,9 +307,12 @@ export default function RecipeEditor({
                   aria-label={`Ingredient ${i + 1}`}
                   rows={rows(l.text, 34)}
                   className={area}
-                  value={l.text}
+                  // Shown as "1½", saved as written. The box being typed in is left exactly as typed.
+                  value={typing === l.id ? l.text : showFractions(l.text)}
+                  onBlur={() => setTyping(null)}
                   placeholder="1 lb chicken breast"
                   onChange={(e) => {
+                    setTyping(l.id);
                     // Pasting several lines makes several ingredients.
                     const parts = e.target.value.split("\n");
                     setLines((prev) => prev.flatMap((x) => (x.id !== l.id ? [x] : parts.map((text, j) => (j === 0 ? { ...x, text } : { id: nextId++, text, group: x.group, from: [] })))));
@@ -314,7 +335,7 @@ export default function RecipeEditor({
           {steps.map((s, i) => (
             <div key={s.id} className="flex items-start gap-2">
               <span className="d mt-3 w-5 flex-none text-center text-base font-extrabold text-primary">{i + 1}</span>
-              <textarea aria-label={`Step ${i + 1}`} rows={Math.max(2, rows(s.text, 32))} className={area} value={s.text} placeholder="What to do" onChange={(e) => setSteps((p) => p.map((x) => (x.id === s.id ? { ...x, text: e.target.value } : x)))} />
+              <textarea aria-label={`Step ${i + 1}`} rows={Math.max(2, rows(s.text, 32))} className={area} value={typing === s.id ? s.text : showFractions(s.text)} placeholder="What to do" onBlur={() => setTyping(null)} onChange={(e) => (setTyping(s.id), setSteps((p) => p.map((x) => (x.id === s.id ? { ...x, text: e.target.value } : x))))} />
               <span className="flex flex-none flex-col">
                 <button type="button" aria-label={`Remove step ${i + 1}`} onClick={() => setSteps((p) => p.filter((x) => x.id !== s.id))} className="flex h-10 w-9 items-center justify-center text-muted">
                   <X size={18} aria-hidden />

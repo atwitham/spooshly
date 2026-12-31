@@ -3,7 +3,7 @@
  * meal on them. Pure.
  */
 import { addDaysISO, todayISO } from "./dates";
-import { type Ingredient, ingredientBase } from "./ingredients";
+import { type Ingredient, allIngredients, ingredientBase } from "./ingredients";
 import { scaleIngredients } from "./measures";
 import { coreTokens } from "./match";
 import { type IngredientStatus, type KitchenView, type PlannedMeal, type Recipe, ingredientStatus } from "./recipes";
@@ -44,7 +44,7 @@ function add(a: Ingredient, b: Ingredient): Ingredient {
 export function planNeeds(list: MealOnPlan[], v: KitchenView): IngredientStatus[] {
   const total = new Map<string, Ingredient>();
   for (const { meal, recipe } of list.filter((x) => !x.meal.cooked_at))
-    for (const i of scaleIngredients(recipe.ingredients, meal.times)) {
+    for (const i of scaleIngredients(allIngredients(recipe.ingredients), meal.times)) {
       const s = ingredientStatus(i, v);
       const key = s.product?.id ?? coreTokens(i.name).slice().sort().join(" ");
       const had = total.get(key);

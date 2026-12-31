@@ -5,6 +5,7 @@ import { Camera, Search } from "lucide-react";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { setRecipePhoto } from "@/lib/extras";
 import { photoFromLink, savePhoto } from "@/lib/recipePhoto";
+import { isFacebook } from "@/lib/sharedRecipe";
 import type { Recipe } from "@/lib/recipes";
 import PhotoCropper from "./PhotoCropper";
 
@@ -15,7 +16,8 @@ export default function PhotoHelp({ recipe }: { recipe: Recipe }) {
   const [cropping, setCropping] = useState<Blob | null>(null);
   const [busy, setBusy] = useState<"link" | "save" | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const link = recipe.source_url && /^https?:/i.test(recipe.source_url) ? recipe.source_url : null;
+  // Facebook doesn't let other apps read its pages, so there's no photo to get there.
+  const link = recipe.source_url && /^https?:/i.test(recipe.source_url) && !isFacebook(recipe.source_url) ? recipe.source_url : null;
 
   async function keep(photo: Blob) {
     setBusy("save");

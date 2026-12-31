@@ -5,13 +5,14 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { CalendarPlus, Check, ChefHat, Clock, ExternalLink, Pencil, Pin, Plus, ShoppingCart, Tag, Trash2, Users } from "lucide-react";
 import { useKitchen } from "@/lib/KitchenProvider";
-import { deleteRecipe, forgetMatch, markRecipe, saveMatches, setRecipeCookbooks } from "@/lib/extras";
-import { type Measures, convertText, readYield, showIngredient, stepsNameAmounts, yieldLabel } from "@/lib/measures";
-import { type IngredientStatus, type Recipe, checkRecipe, fmtMinutes } from "@/lib/recipes";
+import { deleteRecipe, forgetMatch, markRecipe, saveMatches, setRecipeCookbooks, setRecipeIngredients } from "@/lib/extras";
+import { splitIngredients } from "@/lib/ingredients";
+import { type Measures, readYield, showIngredient, showStep, stepsNameAmounts, yieldLabel } from "@/lib/measures";
+import { type IngredientStatus, type Recipe, checkRecipe, fmtMinutes, recipeRows } from "@/lib/recipes";
 import { titleCase } from "@/lib/match";
 import type { Product } from "@/lib/types";
 import { BackButton, Segmented, Spinner, StatusChip } from "@/components/ui";
-import { CookbookPicker, RecipePhoto, ServingsStepper, TagPicker, bookColor, useAddIngredients } from "@/components/recipes";
+import { CookbookPicker, RanTogether, RecipePhoto, ServingsStepper, TagPicker, bookColor, useAddIngredients } from "@/components/recipes";
 import { MEASURES, useMeasures } from "@/lib/useMeasures";
 import { Rating } from "@/components/Rating";
 import { STAPLE_BOOK, isStaple, plainTags } from "@/lib/staple";
@@ -47,6 +48,7 @@ export default function RecipePage() {
   const [confirm, setConfirm] = useState(false);
   const [photoless, setPhotoless] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [settling, setSettling] = useState(false);
 
   // Pin and stars show at once and save one after another, so a quick second tap is never lost.
   const [marks, setMarks] = useState<Partial<Pick<Recipe, "pinned" | "rating" | "tags">>>({});
@@ -99,6 +101,24 @@ export default function RecipePage() {
       setBusy(false);
     }
   };
+
+  const away = m.items.filter((i) => i.status === "missing" || i.status === "optional").length;
+  const rows = recipeRows(m);
+  const joined = rows.some((r) => r.joined);
+  const split = () =>
+    run(async () => {
+      const before = recipe.ingredients;
+      const after = splitIngredients(before);
+      await setRecipeIngredients(id, after);
+      // The notice goes and everything below moves up: a second tap shouldn't land on what's there now.
+      setSettling(true);
+      setTimeout(() => setSettling(false), 700);
+      await k.reload();
+      k.toast(`Now ${new Set(after.map((i) => `${i.group}|${i.text}`)).size} separate ingredients`, async () => {
+        await setRecipeIngredients(id, before);
+        await k.reload();
+      });
+    });
 
   return (
     <div className="mx-auto max-w-[560px]">
@@ -186,10 +206,11 @@ export default function RecipePage() {
         </div>
 
         {recipe.ingredients.length > 0 && (
-          <section aria-labelledby="ing-h" className="flex flex-col gap-2.5">
+          <section aria-labelledby="ing-h" className={`flex flex-col gap-2.5 ${settling ? "pointer-events-none" : ""}`}>
             <h2 id="ing-h" className="d m-0 text-[21px] font-extrabold">
               Ingredients
             </h2>
+            {joined && <RanTogether busy={busy} onSplit={split} />}
             <ServingsStepper y={y} times={times} onChange={setPicked} />
             {times !== 1 && (
               <button type="button" onClick={() => setPicked(1)} className="-mt-1 h-9 self-center text-sm font-bold text-primary">
@@ -208,11 +229,17 @@ export default function RecipePage() {
                 {toBuy.length === 0 ? "Everything missing is on your list" : `Add ${toBuy.length} missing to my list`}
               </button>
             )}
+            {/* Said once here, so each row only has to say what you do have. */}
+            {(!joined || away === m.items.length) && <p className="m-0 px-1 text-sm text-muted">{away === m.items.length ? "None of these are in your kitchen yet." : away > 0 ? "The ticked ones are in your kitchen. The rest aren’t." : m.need.length > 0 ? "You’re only low on some of these." : "You have everything for this."}</p>}
             <div className="card overflow-hidden py-1">
-              {m.items.map((it, i) => (
+              {rows.map(({ ingredient, items: [it, ...more], joined: several }, i) => (
                 <div key={i}>
-                  {it.ingredient.group && it.ingredient.group !== m.items[i - 1]?.ingredient.group && <div className="border-t border-divider px-4 pb-0.5 pt-3 text-[13px] font-bold text-muted first:border-t-0">{it.ingredient.group}</div>}
-                  <IngredientRow item={it} label={m.items.some((o) => o !== it && o.ingredient.text === it.ingredient.text) ? titleCase(it.ingredient.name) : showIngredient(it.ingredient.text, times, measures)} busy={busy} onAdd={() => run(() => addIngredients([it]))} onMatch={() => setMatch(it)} first={i === 0} />
+                  {ingredient.group && ingredient.group !== rows[i - 1]?.ingredient.group && <div className="border-t border-divider px-4 pb-0.5 pt-3 text-[13px] font-bold text-muted first:border-t-0">{ingredient.group}</div>}
+                  {several ? (
+                    <SeveralRow items={[it, ...more]} text={ingredient.text} label={showIngredient(ingredient.text)} busy={busy} onAdd={(need) => run(() => addIngredients(need))} first={i === 0} />
+                  ) : (
+                    <IngredientRow item={it} label={m.items.some((o) => o.ingredient.text === it.ingredient.text && o.ingredient.name !== it.ingredient.name) ? titleCase(it.ingredient.name) : showIngredient(it.ingredient.text, times, measures)} busy={busy} onAdd={() => run(() => addIngredients([it]))} onMatch={() => setMatch(it)} first={i === 0} />
+                  )}
                 </div>
               ))}
             </div>
@@ -233,7 +260,7 @@ export default function RecipePage() {
               {recipe.steps.map((s, i) => (
                 <li key={i} className="flex gap-3.5">
                   <span className="d flex h-8 w-8 flex-none items-center justify-center rounded-full bg-ink text-[15px] font-extrabold text-accent">{i + 1}</span>
-                  <p className="m-0 min-w-0 flex-1 pt-1 text-[17px] leading-[1.5]">{convertText(s, measures)}</p>
+                  <p className="m-0 min-w-0 flex-1 pt-1 text-[17px] leading-[1.5]">{showStep(s, measures)}</p>
                 </li>
               ))}
             </ol>
@@ -294,23 +321,35 @@ export default function RecipePage() {
   );
 }
 
-function IngredientRow({ item, label, busy, onAdd, onMatch, first }: { item: IngredientStatus; label: string; busy: boolean; onAdd: () => void; onMatch: () => void; first: boolean }) {
+/** Several ingredients still saved as one line: what's missing counts, and is added, one by one. */
+function SeveralRow({ items, text, label, busy, onAdd, first }: { items: IngredientStatus[]; text: string; label: string; busy: boolean; onAdd: (need: IngredientStatus[]) => void; first: boolean }) {
+  const need = items.filter((i) => i.status === "missing" || i.status === "low");
+  const have = items.filter((i) => i.status === "have" || i.status === "staple").length;
+  const item: IngredientStatus = {
+    ...items[0],
+    ingredient: { ...items[0].ingredient, text, name: `these ${need.length}` },
+    product: null,
+    status: need.length ? "missing" : "have",
+    detail: have ? `You have ${have} of these ${items.length}` : null,
+    onList: need.every((i) => i.onList),
+  };
+  return <IngredientRow item={item} label={label} busy={busy} onAdd={() => onAdd(need)} first={first} />;
+}
+
+function IngredientRow({ item, label, busy, onAdd, onMatch, first }: { item: IngredientStatus; label: string; busy: boolean; onAdd: () => void; onMatch?: () => void; first: boolean }) {
   const { status, ingredient, product } = item;
   const ok = status === "have" || status === "staple";
   const buy = status === "missing" || status === "low" || status === "optional";
+  // Only what you have, or have run out of, needs saying.
+  const said = status === "optional" ? null : [product && status !== "staple" ? product.name : null, item.detail ?? (product ? "None left" : null)].filter(Boolean).join(" · ");
   return (
-    <div className={`flex min-h-[58px] items-center gap-3 px-4 py-2 ${first ? "" : "border-t border-divider"}`}>
+    <div className={`flex min-h-[54px] items-center gap-3 px-4 py-2 ${first ? "" : "border-t border-divider"}`}>
       <span aria-hidden className={`flex h-6 w-6 flex-none items-center justify-center rounded-full ${ok ? "bg-primary text-white" : status === "low" ? "bg-warn-tint text-warn-ink" : "border-2 border-[#CBD5CC]"}`}>
         {ok ? <Check size={14} strokeWidth={3.2} /> : status === "low" ? <span className="text-sm font-extrabold">!</span> : null}
       </span>
-      <button type="button" onClick={onMatch} aria-label={`${label}. Change what this matches`} className="flex min-w-0 flex-1 flex-col text-left">
+      <button type="button" disabled={!onMatch} onClick={onMatch} aria-label={`${label}. ${said || (ok ? "" : "Not in your kitchen")}.${onMatch ? " Change what this matches" : ""}`} className="flex min-w-0 flex-1 flex-col text-left">
         <span className="text-[16px] font-semibold leading-snug">{label}</span>
-        <span className={`text-[13px] ${status === "low" ? "font-semibold text-warn-ink" : "text-muted"}`}>
-          {product && status !== "staple" ? product.name : null}
-          {product && status !== "staple" && item.detail ? " · " : null}
-          {item.detail ?? (product ? "" : "Not in your kitchen")}
-          {!item.detail && product ? " · None left" : null}
-        </span>
+        {said && <span className={`text-[13px] ${status === "low" ? "font-semibold text-warn-ink" : "text-muted"}`}>{said}</span>}
       </button>
       {buy &&
         (item.onList ? (

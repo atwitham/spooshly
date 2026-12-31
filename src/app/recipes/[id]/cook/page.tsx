@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ListChecks, Pause, Play, Timer, X } from "lucide-react";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { clock, timersIn } from "@/lib/cook";
-import { convertText, readYield, showIngredient, stepsNameAmounts, yieldLabel } from "@/lib/measures";
+import { readYield, showIngredient, showStep, stepsNameAmounts, yieldLabel } from "@/lib/measures";
 import { Spinner } from "@/components/ui";
 import { useMeasures } from "@/lib/useMeasures";
 import CookedSheet from "@/components/CookedSheet";
@@ -123,7 +123,7 @@ export default function CookPage() {
   const left = (t: Running) => (t.ends === null ? t.left : (t.ends - Date.now()) / 1000);
   const last = at === steps.length - 1;
   const y = readYield(recipe.servings);
-  const text = convertText(steps[at], measures);
+  const text = showStep(steps[at], measures);
 
   return (
     <div className="mx-auto flex h-[100dvh] max-w-[640px] flex-col" style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "calc(12px + env(safe-area-inset-bottom))" }}>
