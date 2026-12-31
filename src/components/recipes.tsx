@@ -289,7 +289,7 @@ export function CookbookPicker({ selected, onChange }: { selected: string[]; onC
 export function RanTogether({ busy, onSplit }: { busy?: boolean; onSplit: () => void }) {
   return (
     <div role="status" className="flex flex-col gap-3 rounded-2xl bg-warn-tint p-4 text-warn-ink">
-      <p className="m-0 text-sm font-semibold leading-snug">Some ingredients ran together. Splooshly can put each one on its own line.</p>
+      <p className="m-0 text-sm font-semibold leading-snug">Some lines hold more than one ingredient. Splooshly can give each its own line.</p>
       <button type="button" disabled={busy} onClick={onSplit} className="btn-primary h-12 gap-2 rounded-[14px] text-[15px]">
         <ListPlus size={19} aria-hidden />
         Split them up
