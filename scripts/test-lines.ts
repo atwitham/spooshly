@@ -195,3 +195,91 @@ test("shopping from a recipe that ran together leaves nothing out", () => {
   assert.equal(rows[3].items[0].ingredient.name, "lemons");
   assert.equal(allIngredients(fixed.ingredients), fixed.ingredients);
 });
+
+test("one amount for several things becomes one ingredient each", () => {
+  const ribs = "1 tbsp of each: sea salt, garlic powder, chili powder, cumin, paprika, onion powder, pepper";
+  const cases: [string, string[]][] = [
+    [ribs, ["1 tbsp sea salt", "1 tbsp garlic powder", "1 tbsp chili powder", "1 tbsp cumin", "1 tbsp paprika", "1 tbsp onion powder", "1 tbsp pepper"]],
+    ["1 tsp each salt, pepper and cumin", ["1 tsp salt", "1 tsp pepper", "1 tsp cumin"]],
+    ["salt and pepper, 1 tsp each", ["1 tsp salt", "1 tsp pepper"]],
+    ["Salt, pepper, and garlic powder - 1 tsp each", ["1 tsp salt", "1 tsp pepper", "1 tsp garlic powder"]],
+    ["1 tsp salt and pepper each", ["1 tsp salt", "1 tsp pepper"]],
+    ["1/2 tsp each (salt, pepper, cumin)", ["1/2 tsp salt", "1/2 tsp pepper", "1/2 tsp cumin"]],
+    ["1 tsp each: garlic and onion powder", ["1 tsp garlic powder", "1 tsp onion powder"]],
+    ["Pinch each of cinnamon, allspice and cayenne", ["Pinch of cinnamon", "Pinch of allspice", "Pinch of cayenne"]],
+    ["2 tablespoons each milk and half and half", ["2 tablespoons milk", "2 tablespoons half and half"]],
+    ["4 oz each cheddar and mozzarella", ["4 oz cheddar", "4 oz mozzarella"]],
+    ["1 sprig each of cilantro and parsley, tied together", ["1 sprig cilantro", "1 sprig parsley, tied together"]],
+    ["2 lbs chicken 1 tbsp of each: salt, cumin 1/2 cup brown sugar", ["2 lbs chicken", "1 tbsp salt", "1 tbsp cumin", "1/2 cup brown sugar"]],
+  ];
+  for (const [line, want] of cases) {
+    assert.equal(looksRunTogether(line), true, line);
+    assert.deepEqual(splitRunTogether([line]), want);
+  }
+  const list = parseIngredientList(["1 rack ribs (you can use baby back!) Got mine from @butcher_box", ribs, "½ cup brown sugar"]);
+  assert.equal(list.length, 9);
+  assert.equal(list[0].name, "rack ribs");
+  assert.match(list[0].text, /butcher_box$/);
+  assert.ok(list.slice(1, 8).every((i) => i.qty === 1 && i.unit === "tbsp"));
+  // A line like this doesn't make the rest of the list suspect.
+  assert.deepEqual(splitRunTogether(["1 tsp each salt and cumin", "1/4 cup lemon juice 2 lemons"]).slice(2), ["1/4 cup lemon juice 2 lemons"]);
+  assert.deepEqual(parseIngredientList(["For the rub: 1 tbsp each salt and cumin"]).map((i) => `${i.group}|${i.text}`), ["For the rub|1 tbsp salt", "For the rub|1 tbsp cumin"]);
+});
+
+test("'each' that says how big something is stays whole", () => {
+  for (const l of [
+    "2 cans black beans, 15 oz each",
+    "2 cans black beans and corn, 15 oz each",
+    "Salmon and cod fillets, 6 oz each",
+    "4 boneless, skinless chicken breasts, 6 oz each",
+    "2 cans tuna 5 oz each in water",
+    "4 cans beans 15 oz each drained and rinsed",
+    "1 each red, yellow and green bell peppers",
+    "1/2 cup each red and yellow bell pepper, diced",
+    "1 tsp each thyme or oregano",
+    "2 tbsp of each spice",
+    "2 tablespoons parsley, or 1 tablespoon each parsley and tarragon",
+    "1 1/2 cups julienne strips of green, red and yellow bell peppers, equal quantities of each",
+  ]) {
+    assert.equal(looksRunTogether(l), false, l);
+    assert.deepEqual(splitRunTogether([l]), [l]);
+  }
+});
+
+test("a saved recipe with a shared amount counts every spice before it's split", () => {
+  const saved = [{ ...parseIngredientLine("1 tbsp salt")[0], text: "1 tbsp of each: sea salt, garlic powder, cumin", name: "each: sea salt" }];
+  const view = { products: [], packages: [], staples: ["salt"], matches: [], list: [] } as unknown as KitchenView;
+  const m = checkRecipe({ id: "r", title: "Ribs", ingredients: saved, steps: [] } as unknown as Recipe, view);
+  assert.deepEqual(m.need.map((i) => i.ingredient.name), ["garlic powder", "cumin"]);
+  assert.deepEqual(recipeRows(m).map((r) => r.joined), [true]);
+  assert.equal(splitIngredients(saved).length, 3);
+});
+
+test("what one food is for, or made up of, isn't more food", () => {
+  for (const l of [
+    "3 tbsp butter, 2 tbsp for the pan, 1 tbsp for the sauce",
+    "4 cups broth, 3 cups for soup, 1 cup for thinning",
+    "8 oz cheese, 4 oz cheddar, 4 oz mozzarella",
+    "2 cups berries, 1 cup blueberries, 1 cup raspberries",
+    "1 cup chicken stock 8 fl oz low sodium",
+    "1 cup chocolate chips 6 oz dark chocolate chips",
+    "1 envelope yeast 2 1/4 tsp active dry",
+    "2 1/4 tsp yeast 1 packet active dry",
+  ]) {
+    assert.equal(looksRunTogether(l), false, l);
+    assert.deepEqual(splitRunTogether([l]), [l]);
+  }
+});
+
+test("more ways a list runs together", () => {
+  const cases: [string, string[]][] = [
+    ["1 stick butter, melted 2 tbsp butter", ["1 stick butter, melted", "2 tbsp butter"]],
+    ["1 can black beans 1 lb ground beef", ["1 can black beans", "1 lb ground beef"]],
+    ["- 1 cup rice - 2 cups water - 1 tsp salt", ["1 cup rice", "2 cups water", "1 tsp salt"]],
+    ["2 T butter 1 t salt 3 T flour 2 c milk", ["2 T butter", "1 t salt", "3 T flour", "2 c milk"]],
+  ];
+  for (const [line, want] of cases) {
+    assert.equal(looksRunTogether(line), true, line);
+    assert.deepEqual(splitRunTogether([line], true), want);
+  }
+});
