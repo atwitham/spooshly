@@ -1,0 +1,73 @@
+"use client";
+/* TEST VERSION ONLY, never merged: plays each case in a phone-size frame with made-up posts, and says what came out. */
+import { useEffect } from "react";
+const FB = "https://www.facebook.com/share/r/";
+const W = "Creamy Lemon Chicken Orzo 🍋\nIngredients\n1.5 lbs chicken thighs\n2 tbsp olive oil\n1 cup orzo\n2 1/2 cups chicken broth\nDirections\n1. Brown the chicken for 6 minutes.\n2. Add the orzo and broth.\n3. Simmer for 10 minutes.";
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export default function Shots() {
+  useEffect(() => {
+    sessionStorage.setItem("test-in", "1");
+    const root = document.getElementById("stage")!;
+    const S: any = {};
+    let f: HTMLIFrameElement;
+    const D = () => f.contentDocument!;
+    const btn = (t: string) => Array.from(D().querySelectorAll<HTMLElement>("button, a")).find((b) => b.textContent!.trim().startsWith(t));
+    const until = async (ok: () => unknown, ms = 45000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (ok()) return true; } catch {} await sleep(100); } return false; };
+    const tap = async (t: string) => { await until(() => btn(t), 6000); const b = btn(t); if (!b) throw new Error("no button " + t); b.click(); await sleep(250); };
+    const type = (el: any, v: string) => { const w: any = f.contentWindow; const p = el.tagName === "TEXTAREA" ? w.HTMLTextAreaElement : w.HTMLInputElement; Object.getOwnPropertyDescriptor(p.prototype, "value")!.set!.call(el, v); el.dispatchEvent(new w.Event("input", { bubbles: true })); };
+    const clip = (v: any) => { const c: any = f.contentWindow!.navigator.clipboard; Object.defineProperty(c, "read", { configurable: true, value: async () => { if (v === "dismiss") throw new DOMException("no", "NotAllowedError"); if (v === "empty") return []; if (typeof v === "string") return [{ types: ["text/plain"], getType: async () => new Blob([v]) }]; if (v.html) return [{ types: ["text/html"], getType: async () => new Blob([v.html]) }]; return [{ types: ["image/png"], getType: async () => v }]; } }); };
+    const png = async (n: number) => (await fetch(`/test-screens/${n}.png`)).blob();
+    const pick = async (...ns: number[]) => { const w: any = f.contentWindow; const dt = new w.DataTransfer(); for (const n of ns) dt.items.add(new w.File([await png(n)], n + ".png", { type: "image/png" })); const i: any = D().querySelector('input[aria-label="Recipe screenshots"]'); i.files = dt.files; i.dispatchEvent(new w.Event("change", { bubbles: true })); };
+    const open = async (path = "/recipes/new", keep = false) => { if (!keep) localStorage.removeItem("splooshly-post-link"); root.innerHTML = ""; f = document.createElement("iframe"); f.width = "390"; f.height = "844"; f.style.cssText = "border:0;background:#fff"; f.src = path; root.append(f); await until(() => D().querySelector("h1")); await until(() => !D().body.textContent!.includes("Loading…")); await sleep(500); D().addEventListener("click", (e) => { const a = (e.target as HTMLElement).closest?.("a[target=_blank]"); if (a) e.preventDefault(); }, true); };
+    const state = () => ({ h: Array.from(D().querySelectorAll("h1,h2")).map((e) => e.textContent), msg: Array.from(D().querySelectorAll("[role=alert],p[role=status]")).map((e) => e.textContent), v: Array.from(D().querySelectorAll<any>("input:not([type=file]),textarea")).map((e) => e.value).filter(Boolean), t: Array.from(D().querySelectorAll("span,a,p")).map((e) => e.textContent!.trim()).filter((t) => /(linked|link saved|^By |^Original )/.test(t) && t.length < 60), wide: D().documentElement.scrollWidth });
+    const checked = () => until(() => D().querySelector("h1")!.textContent === "Check the recipe");
+    const settled = () => until(() => !/Reading (?:your|the)/.test(D().body.textContent!));
+    const C: Record<string, () => Promise<unknown>> = {
+      add: async () => { await open(); },
+      words: async () => { await open(); clip(W); await tap("Paste recipe"); await checked(); },
+      wordsWithLink: async () => { await open(); clip(`${FB}abc1\nMade Up Kitchen\n${W}`); await tap("Paste recipe"); await checked(); },
+      flat: async () => { await open(); clip(W.replace(/\n/g, " ")); await tap("Paste recipe"); await checked(); },
+      html: async () => { await open(); clip({ html: "<div>" + W.split("\n").join("</div><div>") + "</div>" }); await tap("Paste recipe"); await checked(); },
+      fbLink: async () => { await open(); clip(`${FB}abc2/?mibextid=wwXIfr`); await tap("Paste recipe"); },
+      fbSeen: async () => { await C.fbLink(); await tap("Open the post"); },
+      fbAgain: async () => { await C.fbLink(); await tap("Paste recipe"); },
+      fbShot: async () => { await C.fbSeen(); await pick(1); await sleep(300); await settled(); await checked(); },
+      reopened: async () => { await C.fbSeen(); await open("/recipes/new", true); },
+      reopenedCancel: async () => { await C.reopened(); await tap("Change"); await open("/recipes/new", true); },
+      shot: async () => { await open(); await pick(1); await sleep(300); await settled(); await checked(); },
+      shotDark: async () => { await open(); await pick(2); await sleep(300); await settled(); await checked(); },
+      pasteShot: async () => { await open(); clip(await png(1)); await tap("Paste recipe"); await sleep(300); await settled(); await checked(); },
+      half: async () => { await open(); await pick(3); await sleep(300); await settled(); },
+      halfRest: async () => { await C.half(); await pick(4); await sleep(300); await settled(); await checked(); },
+      halfNo: async () => { await C.half(); await tap("Carry on"); await checked(); },
+      twoAtOnce: async () => { await open(); await pick(3, 4); await sleep(300); await settled(); await checked(); },
+      none: async () => { await open(); clip("Crispy lemon potatoes 🍋\nComment RECIPE and I’ll send it to you!"); await tap("Paste recipe"); },
+      noneShot: async () => { await open(); await pick(5); await sleep(300); await settled(); },
+      noneEdit: async () => { await C.none(); await tap("Edit these"); },
+      site: async () => { await open(); clip("https://www.example.com/lemon-soup"); await tap("Paste recipe"); await checked(); },
+      siteThenWords: async () => { await C.site(); await tap("Cancel"); clip(W); await tap("Paste recipe"); await checked(); },
+      insta: async () => { await open(); clip("https://www.instagram.com/reel/good1/?igsh=1"); await tap("Paste recipe"); await checked(); },
+      instaFails: async () => { await open(); clip("https://www.instagram.com/reel/other/"); await tap("Paste recipe"); await sleep(700); },
+      blocked: async () => { await open(); clip("https://blocked.example/soup"); await tap("Paste recipe"); await sleep(700); },
+      gone: async () => { await open(); clip("https://gone.example/soup"); await tap("Paste recipe"); await sleep(700); },
+      nothing: async () => { await open(); clip("empty"); await tap("Paste recipe"); },
+      stray: async () => { await open(); clip("See you at 6"); await tap("Paste recipe"); },
+      dismissed: async () => { await open(); clip("dismiss"); await tap("Paste recipe"); },
+      twice: async () => { await open(); clip("https://www.facebook.com/share/r/waffle1?mibextid=9"); await tap("Paste recipe"); },
+      typed: async () => { await open(); await tap("Type or paste"); type(D().querySelector("textarea"), W); await sleep(200); await tap("Get recipe"); await checked(); },
+      credit: async () => { await C.words(); clip(`${FB}abc3`); await tap("Paste the post"); },
+      creditBad: async () => { await C.words(); clip("hello"); await tap("Paste the post"); },
+      saved: async () => { await C.fbShot(); await tap("Save recipe"); await tap("Save without"); await until(() => D().body.textContent!.includes("Start cooking")); await sleep(500); },
+      savedLinkOnly: async () => { await C.credit(); await tap("Save recipe"); await tap("Save without"); await until(() => D().body.textContent!.includes("Start cooking")); await sleep(500); },
+      savedNoCredit: async () => { await C.words(); await tap("Save recipe"); await tap("Save without"); await until(() => D().body.textContent!.includes("Start cooking")); await sleep(500); },
+      oldDatabase: async () => { sessionStorage.setItem("no-credit", "1"); try { await C.fbShot(); await tap("Save recipe"); await tap("Save without"); await until(() => D().body.textContent!.includes("Start cooking"), 8000); } finally { sessionStorage.removeItem("no-credit"); } },
+      oldDatabaseCheck: async () => { sessionStorage.setItem("no-credit", "1"); try { await C.fbShot(); } finally { sessionStorage.removeItem("no-credit"); } },
+      edit: async () => { await open("/recipes/r1/edit"); },
+    };
+    S.run = async (n: string) => { try { await C[n](); await sleep(350); return state(); } catch (e) { return { error: String(e), ...state() }; } };
+    S.names = Object.keys(C);
+    S.scroll = (y: number) => { const e = Array.from(D().querySelectorAll<HTMLElement>("*")).find((x) => x.scrollHeight > x.clientHeight + 40 && /auto|scroll/.test(f.contentWindow!.getComputedStyle(x).overflowY)); (e ?? D().scrollingElement!).scrollTop = y; };
+    (window as any).shots = S;
+  }, []);
+  return <main id="stage" style={{ width: 390 }} />;
+}
