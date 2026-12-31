@@ -2,7 +2,7 @@
  * What's on hand for a recipe, and which recipes to suggest. Pure.
  */
 import { daysUntil } from "./dates";
-import { ingredientBase, looksRunTogether, type Ingredient } from "./ingredients";
+import { type Ingredient, allIngredients, ingredientBase, looksRunTogether, splitIngredients } from "./ingredients";
 import { scaleIngredients } from "./measures";
 import { fullName, shopItem } from "./shopName";
 import { coreTokens, matchProduct, type NameMatch } from "./match";
@@ -146,8 +146,7 @@ export function ingredientStatus(ing: Ingredient, v: KitchenView): IngredientSta
     return { ...base, status: "have", detail: `${good.length} package${good.length === 1 ? "" : "s"} on hand`, useSoon };
   }
   if (isStaple(ing.name, v.staples)) return { ...base, status: "staple", detail: "Staple", useSoon: false };
-  // A whole list in one line often ends in "to taste", but that doesn't make all of it optional.
-  if (ing.optional && !looksRunTogether(ing.text)) return { ...base, status: "optional", detail: "Optional", useSoon: false };
+  if (ing.optional) return { ...base, status: "optional", detail: "Optional", useSoon: false };
   return { ...base, status: "missing", detail: all.length > 0 ? "What you have is past its date" : null, useSoon: false };
 }
 
@@ -173,7 +172,7 @@ function distinct(items: IngredientStatus[]) {
 }
 
 export function checkRecipe(recipe: Recipe, v: KitchenView, times = 1): RecipeMatch {
-  const items = scaleIngredients(recipe.ingredients, times).map((i) => ingredientStatus(i, v));
+  const items = scaleIngredients(allIngredients(recipe.ingredients), times).map((i) => ingredientStatus(i, v));
   const need = distinct(items.filter((i) => i.status === "missing" || i.status === "low"));
   const soon = new Map<string, Product>();
   items.forEach((i) => i.useSoon && i.product && soon.set(i.product.id, i.product));
@@ -186,6 +185,21 @@ export function checkRecipe(recipe: Recipe, v: KitchenView, times = 1): RecipeMa
     ready,
     label: recipe.ingredients.length === 0 ? "No ingredients yet" : ready ? "Ready to make" : `Missing ${need.length} item${need.length === 1 ? "" : "s"}`,
   };
+}
+
+/** The recipe's rows as saved, each with everything it holds: one ingredient, or several that are still one line. */
+export function recipeRows(m: RecipeMatch): { ingredient: Ingredient; items: IngredientStatus[]; joined: boolean }[] {
+  const out: { ingredient: Ingredient; items: IngredientStatus[]; joined: boolean }[] = [];
+  let at = 0;
+  for (const ingredient of m.recipe.ingredients) {
+    const joined = looksRunTogether(ingredient.text);
+    const last = out[out.length - 1];
+    if (joined && last?.joined && last.ingredient.text === ingredient.text) continue; // "Salt and pepper 2 tbsp …" was read as two
+    const n = joined ? splitIngredients([ingredient]).length : 1;
+    out.push({ ingredient, items: m.items.slice(at, at + n), joined });
+    at += n;
+  }
+  return out;
 }
 
 /**

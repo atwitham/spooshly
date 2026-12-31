@@ -9,7 +9,7 @@ import NavBar from "./NavBar";
 import PullToRefresh from "./PullToRefresh";
 
 // Full-screen routes: forms with a pinned action bar, no floating nav.
-const FULL_SCREEN = [/^\/add/, /^\/package\//, /^\/product\//, /^\/settings\/reset/, /^\/receipt/, /^\/recipes\/(?:new|import|from-facebook)/, /^\/recipes\/[^/]+\/(?:edit|cook)$/, /^\/list\/kroger/];
+const FULL_SCREEN = [/^\/add/, /^\/package\//, /^\/product\//, /^\/settings\/reset/, /^\/receipt/, /^\/recipes\/(?:new|import)/, /^\/recipes\/[^/]+\/(?:edit|cook)$/, /^\/list\/kroger/];
 
 function NeedsMigration() {
   return (

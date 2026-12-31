@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { Check, ChevronRight, ClipboardPaste, Images, Link2, PencilLine, Share } from "lucide-react";
+import { Check, ClipboardPaste, Images, Link2, PencilLine } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { api } from "@/lib/api";
@@ -318,14 +318,6 @@ function NewRecipe() {
                 <span className="text-[13px] text-muted">Family recipes and your own ideas</span>
               </span>
             </button>
-            <Link href="/recipes/from-facebook" className="card flex min-h-[64px] items-center gap-3 px-4">
-              <Share size={22} className="flex-none text-primary" aria-hidden />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="font-bold">Send recipes from Facebook</span>
-                <span className="text-[13px] text-muted">Set up your iPhone’s share menu</span>
-              </span>
-              <ChevronRight size={20} className="flex-none text-muted" aria-hidden />
-            </Link>
           </>
         )}
       </div>
