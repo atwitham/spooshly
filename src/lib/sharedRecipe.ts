@@ -2,7 +2,7 @@
  * Recipes from a post's caption: words someone copied, or the words in a
  * screenshot of it. Pure: nothing here opens a page or sends anything.
  */
-import { splitRunTogether } from "./ingredients";
+import { parseIngredientLine, splitRunTogether } from "./ingredients";
 import { type ImportedRecipe, recipeFromText, tidyCaption } from "./recipeImport";
 
 /** Facebook hands other apps the link to a post, never its words. */
@@ -69,6 +69,12 @@ const NUMBERED = /^\s*(?:step\s*)?\d{1,2}\s*(?:[.):]|️?⃣)\s*\S/iu;
 const ING = /^(?:the )?ingredients?\b/i;
 const STEPS = /^(?:the )?(?:instructions?|directions?|method|steps?|preparation|how to make(?: it)?|to make|cooking instructions?|let'?s cook)$/i;
 
+/** Other ways captions head the list, and the steps. */
+const NEED = String.raw`(?:(?:here['’]?s |all |everything )?(?:what )?you(?:['’]?ll| will)? need|(?:shopping|grocery|ingredients?) list|(?:here['’]?s )?what['’]?s in it|what (?:i|we) used|what goes in(?: it)?)`;
+const MAKE = String.raw`(?:(?:here['’]?s )?how (?:to|i|we) make(?: it| them| this)?|to make(?: it| them| this)?|here['’]?s how(?: to do it)?|how to|what to do|how it['’]?s (?:made|done)|cooking steps|let['’]?s (?:cook|make it))`;
+const NEED_LINE = new RegExp(`^${NEED}$`, "i");
+const MAKE_LINE = new RegExp(`^${MAKE}$`, "i");
+
 /** Facebook's own buttons, counts and clock, which a screenshot picks up around the caption. */
 const CHROME = new RegExp(
   [
@@ -85,8 +91,26 @@ const CHROME = new RegExp(
 );
 /** Everything from here down is other people. */
 const COMMENTS = /^(?:most relevant|all comments|newest|all reactions?|(?:write|add) (?:a |your )?(?:public )?comment|comment as|view (?:more|all|previous) comments?|.{1,40} and [\d.,]+\s?[km]? others)\b/i;
+const MONTH = "(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)";
+/** When it was posted: "3h · 🌐", "December 28 at 4:05 PM". "30 mins" alone is how long the dish takes. */
+const POSTED = new RegExp(String.raw`^(?:(?:\d{1,2}\s?(?:m|h|d|w|y|hrs?|mins?|days?)\s*[·•].{0,6}|\d{1,2}[hdwy]$)|just now|yesterday(?: at .*)?|${MONTH}\.? \d{1,2}(?:, \d{4})?(?: at \d.*)?)\s*(?:[·•.].{0,4})?$`, "i");
+
+/** The name on a line that ends with the Follow button. "Don't forget to follow" and "So easy to follow" have none. */
+function nameByFollow(line: string): string | null {
+  const at = line.match(/^(.*?)\s*([·•.\-|]?)\s*\bfollow(?:ing)?$/i);
+  // The button has a capital. In lower case it's part of a sentence, unless a dot sets it apart.
+  if (!at || (!at[2] && !/Follow|FOLLOW/.test(line))) return null;
+  const name = at[1].replace(/^[^\p{L}\p{N}@]+|[^\p{L}\p{N}.!)]+$/gu, "").trim();
+  if (!/\p{L}{2}/u.test(name) || name.length > 60 || CHROME.test(name)) return null;
+  // Someone asking you to follow, or a sentence that happens to end with the word.
+  if (/^(?:please|pls|don['’]?t|do not|make sure|be sure|remember|like|if|want|click|tap|hit|press|go|give|save|share|comment|tag|turn|subscribe|for|so|it|this|that|these|super|very|really|easy|simple|quick|thanks|thank you|your|you)\b/i.test(name)) return null;
+  if (/(?:^|\s)(?:to|and|&|or|please|pls|also|then|can|could|will|must|should|you|we|i|just|now|a|the|for|others|easily|below|here|recipes? (?:you|to).*)$/i.test(name)) return null;
+  if (/[!?,;:]\s/.test(name) || /\b(?:forget|subscribe|you['’]?ll|easy|simple)\b/i.test(name)) return null;
+  // A name has a capital, unless it's a handle.
+  return /^[\p{Lu}\p{N}@]/u.test(name) || !/\s/.test(name) || at[2] ? name : null;
+}
 /** The line with the page's name, or the one under it saying when it was posted. */
-const BYLINE = /(?:^|\s|[·•.])follow(?:ing)?\s*$|^(?:\d{1,2}\s?(?:m|h|d|w|y|hrs?|mins?|days?)|just now|yesterday(?: at .*)?|(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.? \d{1,2}(?:, \d{4})?(?: at \d.*)?)\s*(?:[·•.].{0,4})?$/i;
+const isByline = (l: string) => POSTED.test(l) || /^[^\p{L}\p{N}]*follow(?:ing)?$/iu.test(l) || nameByFollow(l) !== null;
 
 /** Slips photo readers make in every recipe: "Ibs" for lbs, "oll" for oil, "l cup" for 1 cup. */
 const fixSlips = (l: string) =>
@@ -105,7 +129,7 @@ function captionLines(raw: string): string[] {
   let byline = -1;
   for (let i = 0; i < Math.min(lines.length, 14); i++) {
     if (ING.test(words(lines[i])) && i > 0) break;
-    if (BYLINE.test(lines[i])) byline = i;
+    if (isByline(lines[i])) byline = i;
   }
   return lines
     .slice(byline + 1)
@@ -169,10 +193,8 @@ export function creatorIn(screens: string[]): string | null {
     const lines = s.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 14);
     for (const l of lines) {
       if (ING.test(words(l))) break;
-      const at = l.match(/^(.*?)\s*[·•.\-]?\s*\bfollow(?:ing)?$/i);
-      if (!at) continue;
-      const name = at[1].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}.!)]+$/gu, "").trim();
-      if (/\p{L}{2}/u.test(name) && name.length <= 60 && !CHROME.test(name)) return name;
+      const name = nameByFollow(l);
+      if (name) return name;
     }
   }
   return null;
@@ -187,51 +209,111 @@ export function searchFor(caption: string, creator: string | null): string {
 /** The app cut the caption off before it was copied. */
 export const cutShort = (text: string) => /(?:…|\.\.\.)\s*(?:see )?more\s*$/i.test(text.trim());
 
-const HANDLE = /^@[\w.]{2,}$|^(?=.*[._\d])(?=.*[a-z])[a-z][\w.]{3,}$/;
-/** "Made Up Kitchen", "Cooking With Test": how people name a page, not a dish. */
-const PAGE_NAME = /(?:\b(?:kitchens?|cooks|cooking|eats|foodies?|bakes|bakery|recipes|foods|chef)$|^(?:chef|cooking with|the [\p{L}]+ (?:cook|chef|baker)$))/iu;
+const HANDLE = /^@[\w.]{2,}$|^(?!(?:\w\.)+\w?$)(?=.*[._\d])(?=.*[a-z])[a-z][\w.]{3,}$/;
+/** Never a dish: "Sam Example Cooks", "Cooking with Sam", "The Lazy Cook". */
+const PAGE_NAME = /^(?!.*\bfor cooks$).*\bcooks$|^cooking with \p{L}+$|^the \p{L}+ (?:cook|chef|baker)$/iu;
+/** Mostly a page, "Made Up Kitchen", but "Copycat Panda Kitchen" is a dish. Only with a dish's name right under it. */
+const MAYBE_PAGE = /^(?!.*\b(?:copycat|copy cat|style|inspired|from|like|my|our)\b).+\b(?:kitchen|bakery|foodie)$/i;
+const SMALL_WORD = /^(?:a|an|and|the|of|with|in|on|for|to|or|n|&)$/i;
+/** "Lemon Chicken Orzo": capitals, and not a sentence. */
+const dishLike = (l: string) => {
+  const w = words(l).split(" ").filter((x) => !SMALL_WORD.test(x));
+  return w.length > 0 && l.length <= 60 && !/[.,;:!?]/.test(l) && !/^(?:serves|makes|yields?|prep|cook|total)\b/i.test(l) && w.every((x) => /^[\p{Lu}\p{N}]/u.test(x));
+};
 
-/** Links on their own line, and the page's name above the caption, would be taken for the recipe's name. */
+/** Links on their own line, and the page's name above the caption, would be taken for the recipe's name. When in doubt the first line stays: a page's name is easy to spot and change. */
 function withoutExtras(text: string): string[] {
   const lines = text
     .replace(/(?:…|\.\.\.)\s*(?:see )?more\s*$/i, "")
     .split("\n")
     .map((l) => (postLinkIn(l) ? l.replace(URLS, " ") : l).trim())
     .filter((l) => l && !asLink(l));
-  if (lines.length > 1 && BYLINE.test(lines[1]) && !AMOUNT.test(lines[0])) return lines.slice(2);
-  if (BYLINE.test(lines[0] ?? "")) return lines.slice(1);
-  const next = lines[1] ?? "";
-  const nextIsName = !!next && !AMOUNT.test(next) && !BULLET.test(next) && !ING.test(words(next)) && !STEPS.test(words(next));
-  return nextIsName && (HANDLE.test(lines[0]) || (lines[0].length <= 40 && PAGE_NAME.test(words(lines[0])))) ? lines.slice(1) : lines;
+  const [first = "", next = ""] = lines;
+  // The page's name, then when it was posted.
+  if (POSTED.test(next) && !AMOUNT.test(first)) return lines.slice(2);
+  if (/^follow(?:ing)?$/i.test(next) && !AMOUNT.test(first)) return lines.slice(2);
+  if (isByline(first)) return lines.slice(1);
+  if (nameByFollow(next) && lines.length > 2) return [first, ...lines.slice(2)];
+  const w = words(next);
+  const nextIsWords = !!next && !AMOUNT.test(next) && !BULLET.test(next) && !ING.test(w) && !STEPS.test(w) && !NEED_LINE.test(w) && !MAKE_LINE.test(w);
+  if (!nextIsWords || first.length > 40) return lines;
+  const page = words(first);
+  return HANDLE.test(first) || PAGE_NAME.test(page) || (MAYBE_PAGE.test(page) && dishLike(next)) ? lines.slice(1) : lines;
 }
 
 const AMOUNT_NEXT = String.raw`(?=[\d¼½¾⅓⅔⅛]|[Ff]or (?:the|your)\b|\p{Lu}[\p{L} ]{2,30}:)`;
 const ING_INSIDE = new RegExp(String.raw`(?:^|[^\p{L}])ingredients?\b[^\p{L}\p{N}¼½¾⅓⅔⅛]{0,10}\s*` + AMOUNT_NEXT, "iu");
 const STEPS_INSIDE = /(?:^|[^\p{L}])(?:(?:D(?:irections|IRECTIONS)|I(?:nstructions|NSTRUCTIONS)|M(?:ethod|ETHOD)|S(?:teps|TEPS)|P(?:reparation|REPARATION))\b|(?:directions|instructions|method|steps|preparation)(?=\s*:))[^\p{L}\p{N}]{0,10}\s*(?=\d{1,2}\s*[.):]|\p{Lu})/u;
 
-/** Copying can lose every line break. This puts back the ones a caption can't do without: name, ingredients, steps. */
+const NEED_INSIDE = new RegExp(String.raw`(?:^|[^\p{L}])${NEED}(?![\p{L}'’])[^\p{L}\p{N}¼½¾⅓⅔⅛]{1,12}` + AMOUNT_NEXT, "iu");
+/** "Ingredients: pasta, olive oil, salt": no amounts, so only a colon will do. */
+const BARE_LIST = new RegExp(String.raw`(?:^|[^\p{L}])(?:ingredients?|${NEED})\s*:[^\p{L}\p{N}]{0,10}(?=\p{L})`, "iu");
+const MAKE_INSIDE = new RegExp(String.raw`(?:^|[^\p{L}])${MAKE}\s*:[^\p{L}\p{N}]{0,10}\s*(?=\d{1,2}\s*[.):]|\p{L})`, "iu");
+const SERVES_INSIDE = /\s[(|·•–-]?\s*((?:serves|makes|yields?)\s*:?\s*\d{1,3}(?:\s*(?:-|–|to)\s*\d{1,3})?(?:\s+(?:servings|people|portions))?)\)?(?=\s|$)/i;
+/** "Grandma's 3 Bean Chili", "20 Minute Stir Fry": a number in the dish's own name, by the capital after it. "2 Large" and "1 Tbsp" are amounts. */
+const NUMBER_IN_NAME = /^([^\d¼½¾⅓⅔⅛]{0,40}\d{1,2}[- ](?!(?:Large|Medium|Small|Whole|Extra|Cups?|Tbsps?|Tsps?|Tablespoons?|Teaspoons?|Lbs?|Pounds?|Oz|Ounces?|Cloves?|Cans?|Sticks?|Slices?|Packages?|Bags?|T|C|G|Kg|Ml)\b)\p{Lu}[^\d¼½¾⅓⅔⅛:.!?]{2,60}?)\s+(?=[\d¼½¾⅓⅔⅛][\d\s/¼½¾⅓⅔⅛.-]*\p{Ll})/u;
+
+/** Parts of a recipe: "For the sauce:", "Marinade:". */
+const SECTION = /^(?:for (?:the |your )?[^:]{2,45}|(?:the )?(?:\p{L}+ )?(?:marinade|sauce|dough|filling|toppings?|dressing|crust|rub|frosting|icing|glaze|batter|coating|seasoning|garnish|salad|slaw|dry|wet))\s*:/iu;
+/** Ingredients written with no amount. */
+const ON_ITS_OWN = /^(?:(?:kosher|sea|table) )?salt\b|^(?:juice|zest|pinch|dash|handful) of\b|^(?:black )?pepper\b/i;
+/** Where the last ingredient runs straight into the steps. */
+const START_COOKING = /\s(?:Add|Bake|Beat|Blend|Boil|Bring|Brown|Chop|Coat|Combine|Cook|Cover|Cut|Dice|Drain|Drizzle|Dump|Fill|First|Fold|Fry|Grease|Grill|Heat|In a|Knead|Layer|Let|Line|Make|Marinate|Mash|Melt|Mix|Pat|Place|Pop|Pour|Preheat|Press|Put|Rinse|Roast|Roll|Rub|Saut[eé]|Sear|Season|Serve|Set|Simmer|Slice|Spray|Spread|Sprinkle|Start|Steam|Stir|Throw|Top|Toss|Whisk)\s+(?=[\p{Ll}\d(])/u;
+
+/** Copying can lose every line break. This puts back the ones a caption can't do without: name, ingredients, steps. A caption it can't be sure of comes back as it was, so nothing is made up. */
 function withBreaks(line: string): string[] {
   if (line.length < 90) return [line];
   const flat = line.replace(/(?:\s*#[\p{L}\p{N}_]+)+\s*$/u, "");
-  const ing = flat.match(ING_INSIDE);
-  const start = ing ? ing.index! + ing[0].length : 0;
-  let list = flat.slice(start);
+  const ing = flat.match(ING_INSIDE) ?? flat.match(NEED_INSIDE) ?? flat.match(BARE_LIST);
+  let list = ing ? flat.slice(ing.index! + ing[0].length) : flat;
+  let name = ing ? flat.slice(0, ing.index) : "";
   let steps = "";
-  const at = list.match(STEPS_INSIDE);
+  const at = [list.match(STEPS_INSIDE), list.match(MAKE_INSIDE)].filter((m): m is RegExpMatchArray => !!m).sort((a, b) => a.index! - b.index!)[0];
   const one = list.search(/(?:^|\s)1\s*[.)]\s+(?=\p{L})/u);
   if (at) [list, steps] = [list.slice(0, at.index), list.slice(at.index! + at[0].length)];
   else if (one >= 0) [list, steps] = [list.slice(0, one), list.slice(one)];
-  let name = ing ? flat.slice(0, ing.index) : "";
-  let items = splitRunTogether([list], true);
+  // "Lemon Chicken Serves 4 2 lbs chicken"
+  let serves = "";
+  const said = ing ? name.match(SERVES_INSIDE) : list.slice(0, 90).match(SERVES_INSIDE);
+  if (said) {
+    serves = said[1];
+    if (ing) name = name.replace(said[0], " ");
+    else list = list.replace(said[0], " ");
+  }
+  // Commas between things with no amounts: "pasta, olive oil, salt and pepper".
+  const listed = list.replace(/[\s.,;]+$/, "").split(/[,;]\s+(?:and\s+)?|\s*(?:\p{Extended_Pictographic}|[•▪·✓✔☑])\uFE0F?\s*/u).filter(Boolean);
+  const bare = !!ing && !AMOUNT.test(list) && listed.length > 2 && listed.every((x) => x.length <= 45 && !/[.!?:]/.test(x));
+  const numbered = ing ? null : list.match(NUMBER_IN_NAME);
+  if (numbered) list = list.slice(numbered[0].length);
+  let items = bare ? listed : splitRunTogether([list], true);
+  if (numbered && !items.every((x) => (parseIngredientLine(x)[0]?.name ?? "").length > 2 && !/^[\d\s/.¼½¾⅓⅔⅛-]+\p{L}+$/u.test(x.replace(/^\d+ (?=\p{L}{3,}$)/u, "")))) return [line];
+  if (ing && !bare && !items.slice(0, 3).some((x) => AMOUNT.test(x))) return [line];
   if (!ing) {
     // No heading: the words before the first amount are the name.
-    if (items.length < 4 || AMOUNT.test(items[0])) return [line];
-    [name, items] = [items[0], items.slice(1)];
+    const lead = numbered ? [numbered[1]] : [];
+    while (!numbered && items.length > 1 && !AMOUNT.test(items[0]) && !SECTION.test(items[0]) && !(lead.length && ON_ITS_OWN.test(items[0]))) lead.push(items.shift()!);
+    name = lead.join(" ");
+    // Any other heading before the first amount: no telling where the name stops.
+    if (items.length < 3 || /:/.test(name) || new RegExp(`\\b(?:ingredients?|${NEED})\\b(?!\\s+\\p{Lu})`, "iu").test(name)) return [line];
   }
   if (items.length < 2) return [line];
+  if (!steps) {
+    const end = items[items.length - 1];
+    const verb = end.search(START_COOKING);
+    if (verb > 0 && /\p{L}{3}/u.test(parseIngredientLine(end.slice(0, verb))[0]?.name ?? "")) [items[items.length - 1], steps] = [end.slice(0, verb).replace(/\s\p{Lu}[^:\d]{2,40}:$/u, ""), end.slice(verb).trim()]; // "3 cloves garlic Now the fun part: Boil …"
+  }
+  if (!steps) {
+    // "2 cups broth. Simmer it all for 10 minutes."
+    const last = items[items.length - 1];
+    const m = last.match(/^([^.!?:]{3,60})[.!]\s+(\p{Lu}.*)$/u);
+    if (m && !/\b(?:oz|lbs?|tbsp|tsp|pkg|c|pt|qt|approx|dr|mr|mrs|st)$/i.test(m[1])) [items[items.length - 1], steps] = [m[1], m[2]];
+    else if (/[.!?:]\s+\p{L}/u.test(last.replace(/\b(?:oz|lbs?|tbsp|tsp|pkg|c|pt|qt|approx|dr|mr|mrs|st)\./gi, "")) || last.length > 110) return [line];
+  }
+  // One that swallowed a sentence is a list we've misread.
+  if (items.some((x) => x.length > 160)) return [line];
   const tail = (t: string) => t.replace(/[^\p{L}\p{N}.!?)%°]+$/u, "").trim();
   const cut = name.match(/^(.{4,}?)\s*\p{Extended_Pictographic}/u);
-  return [...(cut ? [cut[1], name.slice(cut[1].length)] : [name]), "Ingredients", ...items.map((t) => (t.endsWith(":") ? t : tail(t))), ...(steps.trim() ? ["Instructions", steps.trim()] : [])].filter((l) => l.trim());
+  return [...(cut ? [cut[1], name.slice(cut[1].length)] : [name]), serves, "Ingredients", ...items.map((t) => (t.endsWith(":") ? t : tail(t))), ...(steps.trim() ? ["Instructions", steps.trim()] : [])].filter((l) => l.trim());
 }
 
 /** Loose headings ("🧂 INGREDIENTS 🧂") that the plain reader would miss. */
@@ -244,9 +326,18 @@ const size = (r: ImportedRecipe | null) => (r ? r.ingredients.length + r.steps.l
 
 /** A recipe from a caption or note, however it's laid out. */
 export function recipeFromCaptionText(copied: string): ImportedRecipe | null {
-  const text = withoutExtras(copied.replace(/\r\n?|[\u2028\u2029]/g, "\n")).flatMap(withBreaks).join("\n");
-  const plain = recipeFromText(text);
-  const tidy = recipeFromText(tidyCaption(text));
+  // "What you'll need:" and "How to make it:" on their own line are the headings they stand for.
+  const lines = withoutExtras(copied.replace(/\r\n?|[\u2028\u2029]/g, "\n")).map((l) => {
+    const w = words(l);
+    return NEED_LINE.test(w) ? "Ingredients" : MAKE_LINE.test(w) ? "Instructions" : l;
+  });
+  const headed = lines.some((l) => ING.test(words(l)) && words(l).length < 45);
+  const text = (headed ? lines : lines.flatMap(withBreaks)).join("\n");
+  // "5 Ingredient Chili" starts with a number, but it's the name.
+  const top = text.split("\n")[0];
+  const named = (r: ImportedRecipe | null) => (r && r.title !== top && /^\d{1,2}[- ]\p{Lu}/u.test(top) && NUMBER_IN_NAME.test(`${top} 1 a`) && !r.ingredients.some((i) => i.text === top) ? { ...r, title: top.slice(0, 120) } : r);
+  const plain = named(recipeFromText(text));
+  const tidy = named(recipeFromText(tidyCaption(text)));
   if (!plain || !tidy) return plain ?? tidy;
   if (text.split("\n").some(looseHeading)) return tidy;
   return plain.steps.length === 0 && size(tidy) > size(plain) ? tidy : plain;

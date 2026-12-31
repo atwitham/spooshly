@@ -285,3 +285,21 @@ test("more ways a list runs together", () => {
     assert.deepEqual(splitRunTogether([line], true), want);
   }
 });
+
+test("different foods whose amounts happen to add up still split", () => {
+  for (const l of ["1 cup chocolate, 1/2 cup milk, 1/2 cup sugar", "2 cups beans, 1 cup rice, 1 cup salsa", "4 oz mushrooms, 2 oz bacon, 2 oz butter", "8 oz cheese, 4 oz ham, 4 oz turkey"]) {
+    assert.equal(looksRunTogether(l), true, l);
+    assert.deepEqual(splitRunTogether([l], true), l.split(", "));
+  }
+  for (const l of ["2 cups beans, 1 cup black beans, 1 cup pinto beans", "8 oz mushrooms, 4 oz shiitake, 4 oz cremini"]) assert.equal(looksRunTogether(l), false, l);
+});
+
+test("chopped or diced pepper is a fresh one, ground pepper is black", () => {
+  for (const l of ["2 tbsp pepper, chopped", "1 tbsp pepper, diced", "2 tbsp pepper (finely chopped)", "2 tbsp pepper, seeded and minced", "1 cup pepper", "2 peppers, diced"]) assert.notEqual(parseIngredientLine(l)[0].name, "black pepper", l);
+  for (const l of ["1 tsp pepper", "1 tsp freshly ground pepper, plus more to taste", "1/2 tsp cracked pepper", "1 tbsp pepper, or to taste"]) assert.equal(parseIngredientLine(l)[0].name, "black pepper", l);
+});
+
+test("melted butter and drained capers can start an ingredient, 'melted' alone can't", () => {
+  assert.deepEqual(splitRunTogether(["1/4 cup sherry 2 tablespoons melted butter 1 teaspoon drained capers 1 cup rice"], true), ["1/4 cup sherry", "2 tablespoons melted butter", "1 teaspoon drained capers", "1 cup rice"]);
+  for (const l of ["1 stick butter 1/2 cup melted and cooled", "1 can tuna 5 oz drained weight"]) assert.equal(looksRunTogether(l), false, l);
+});
