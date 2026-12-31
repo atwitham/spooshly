@@ -19,7 +19,7 @@ export default function Shots() {
     const png = async (n: number) => (await fetch(`/test-screens/${n}.png`)).blob();
     const pick = async (...ns: number[]) => { const w: any = f.contentWindow; const dt = new w.DataTransfer(); for (const n of ns) dt.items.add(new w.File([await png(n)], n + ".png", { type: "image/png" })); const i: any = D().querySelector('input[aria-label="Recipe screenshots"]'); i.files = dt.files; i.dispatchEvent(new w.Event("change", { bubbles: true })); };
     const open = async (path = "/recipes/new", keep = false) => { if (!keep) localStorage.removeItem("splooshly-post-link"); root.innerHTML = ""; f = document.createElement("iframe"); f.width = "390"; f.height = "844"; f.style.cssText = "border:0;background:#fff"; f.src = path; root.append(f); await until(() => D().querySelector("h1")); await until(() => !D().body.textContent!.includes("Loading…")); await sleep(500); D().addEventListener("click", (e) => { const a = (e.target as HTMLElement).closest?.("a[target=_blank]"); if (a) e.preventDefault(); }, true); };
-    const state = () => ({ h: Array.from(D().querySelectorAll("h1,h2")).map((e) => e.textContent), msg: Array.from(D().querySelectorAll("[role=alert],p[role=status]")).map((e) => e.textContent), v: Array.from(D().querySelectorAll<any>("input:not([type=file]),textarea")).map((e) => e.value).filter(Boolean), t: Array.from(D().querySelectorAll("span,a,p")).map((e) => e.textContent!.trim()).filter((t) => /(linked|link saved|^By |^Original )/.test(t) && t.length < 60), wide: D().documentElement.scrollWidth });
+    const state = () => ({ h: Array.from(D().querySelectorAll("h1,h2")).map((e) => e.textContent), msg: Array.from(D().querySelectorAll("[role=alert],p[role=status]")).map((e) => e.textContent), v: Array.from(D().querySelectorAll<any>("input:not([type=file]),textarea")).map((e) => e.value).filter(Boolean), t: Array.from(D().querySelectorAll("span,a,p")).map((e) => e.textContent!.trim()).filter((t) => /(linked|link saved|^By |^Original )/.test(t) && t.length < 60), rows: Array.from(D().querySelectorAll("li")).map((e) => e.textContent!.trim().slice(0, 70)).slice(0, 14), wide: D().documentElement.scrollWidth });
     const checked = () => until(() => D().querySelector("h1")!.textContent === "Check the recipe");
     const settled = () => until(() => !/Reading (?:your|the)/.test(D().body.textContent!));
     const C: Record<string, () => Promise<unknown>> = {
@@ -63,6 +63,15 @@ export default function Shots() {
       oldDatabase: async () => { sessionStorage.setItem("no-credit", "1"); try { await C.fbShot(); await tap("Save recipe"); await tap("Save without"); await until(() => D().body.textContent!.includes("Start cooking"), 8000); } finally { sessionStorage.removeItem("no-credit"); } },
       oldDatabaseCheck: async () => { sessionStorage.setItem("no-credit", "1"); try { await C.fbShot(); } finally { sessionStorage.removeItem("no-credit"); } },
       edit: async () => { await open("/recipes/r1/edit"); },
+      ribs: async () => { await open("/recipes/ribs"); await until(() => btn("Split them up")); },
+      ribsSplit: async () => { await C.ribs(); await tap("Split them up"); await until(() => !btn("Split them up"), 6000); await sleep(400); },
+      ribsUndo: async () => { await C.ribsSplit(); await tap("Undo"); await until(() => btn("Split them up"), 6000); },
+      ribsEdit: async () => { await open("/recipes/ribs/edit"); await until(() => btn("Split them up")); },
+      ribsEditSplit: async () => { await C.ribsEdit(); await tap("Split them up"); },
+      ribsPaste: async () => { await open(); clip("Made Up Oven Ribs\nIngredients\n1 rack ribs (you can use baby back!) Got mine from @made_up_butcher\n1 tbsp of each: sea salt, garlic powder, chili powder, cumin, paprika, onion powder, pepper\n1/2 cup brown sugar\n3 tbsp butter, 2 tbsp for the pan, 1 tbsp for the sauce\nDirections\n1. Heat the oven to 275.\n2. Coat the ribs on both sides."); await tap("Paste recipe"); await checked(); },
+      ribsFlat: async () => { await open(); clip("Made Up Oven Ribs Ingredients 1 rack ribs 1 tbsp of each: sea salt, garlic powder, chili powder, cumin, paprika, onion powder, pepper 1/2 cup brown sugar Directions 1. Heat the oven to 275. 2. Coat the ribs on both sides."); await tap("Paste recipe"); await checked(); },
+      creditBadTyped: async () => { await C.creditBad(); type(D().querySelector("input[type=url]"), "https://www.facebook.com/share/r/abc3"); await sleep(200); },
+      creditDismissed: async () => { await C.words(); clip("dismiss"); await tap("Paste the post"); },
     };
     S.run = async (n: string) => { try { await C[n](); await sleep(350); return state(); } catch (e) { return { error: String(e), ...state() }; } };
     S.names = Object.keys(C);
