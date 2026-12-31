@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useAddIngredients } from "./recipes";
+import { showFractions } from "@/lib/ingredients";
 import type { IngredientStatus } from "@/lib/recipes";
 import { shopRows, showRow } from "@/lib/shopName";
 import { useMeasures } from "@/lib/useMeasures";
@@ -50,7 +51,7 @@ export default function ShopSheet({ items, meals, onClose }: { items: Ingredient
             <input type="checkbox" className="m-0 h-6 w-6 flex-none accent-primary" checked={!off.includes(i)} onChange={() => setOff((o) => (o.includes(i) ? o.filter((x) => x !== i) : [...o, i]))} />
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="text-[15px] font-bold leading-snug">{rows[i].title}</span>
-              <span className="text-[13px] leading-snug text-muted">{[rows[i].small, it.status === "low" ? it.detail : null].filter(Boolean).join(" · ")}</span>
+              <span className="text-[13px] leading-snug text-muted">{[showFractions(rows[i].small), it.status === "low" ? it.detail : null].filter(Boolean).join(" · ")}</span>
             </span>
           </label>
         ))}

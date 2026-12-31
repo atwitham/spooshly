@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { ChevronRight, ClipboardPaste, Images, Link2, PencilLine, Share } from "lucide-react";
+import { Check, ChevronRight, ClipboardPaste, Images, Link2, PencilLine, Share } from "lucide-react";
 import { useAuth } from "@/lib/AuthProvider";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { api } from "@/lib/api";
@@ -194,25 +194,36 @@ function NewRecipe() {
           <DatabaseStep what="The recipe box" />
         ) : (
           <>
-            <form
-              className="flex flex-col gap-3 rounded-[26px] bg-primary-tint p-[18px]"
-              onSubmit={(e) => {
-                e.preventDefault();
-                importLink();
-              }}
-            >
-              <label className="flex flex-col gap-2">
-                <span className="d flex items-center gap-2 text-lg font-extrabold">
-                  <Link2 size={20} aria-hidden />
-                  Paste a link
-                </span>
-                <input className="fld" type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" enterKeyHint="go" placeholder="https://" value={url} onChange={(e) => (setUrl(e.target.value), setSaved(null), setNeedsWords(false), setHalf(null), (heard.current = []))} />
-              </label>
-              <button type="submit" disabled={busy} className="btn-primary h-[52px] text-base">
-                {busy ? "Reading the page…" : "Get recipe"}
-              </button>
-              <p className="m-0 text-[13px] leading-snug text-[#2E4A3B]">Works with most recipe websites. The link is saved with the recipe.</p>
-            </form>
+            {needsWords && isFacebook(url) ? (
+              // The link has done its job: the caption is what's needed next.
+              <div className="flex min-h-[52px] items-center gap-2.5 rounded-2xl bg-primary-tint pl-4 pr-1.5">
+                <Check size={19} strokeWidth={2.8} className="flex-none text-primary" aria-hidden />
+                <span className="flex-1 text-[15px] font-bold">Link saved</span>
+                <button type="button" aria-label="Change the link" onClick={() => (setNeedsWords(false), setHalf(null), setErr(null))} className="h-11 px-3 text-[15px] font-bold text-primary-press">
+                  Change
+                </button>
+              </div>
+            ) : (
+              <form
+                className="flex flex-col gap-3 rounded-[26px] bg-primary-tint p-[18px]"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  importLink();
+                }}
+              >
+                <label className="flex flex-col gap-2">
+                  <span className="d flex items-center gap-2 text-lg font-extrabold">
+                    <Link2 size={20} aria-hidden />
+                    Paste a link
+                  </span>
+                  <input className="fld" type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" enterKeyHint="go" placeholder="https://" value={url} onChange={(e) => (setUrl(e.target.value), setSaved(null), setNeedsWords(false), setHalf(null), (heard.current = []))} />
+                </label>
+                <button type="submit" disabled={busy} className="btn-primary h-[52px] text-base">
+                  {busy ? "Reading the page…" : "Get recipe"}
+                </button>
+                <p className="m-0 text-[13px] leading-snug text-[#2E4A3B]">Works with most recipe websites. The link is saved with the recipe.</p>
+              </form>
+            )}
 
             {err && (
               <p role="alert" className="m-0 rounded-2xl bg-warn-tint px-4 py-3 text-sm font-semibold leading-snug text-warn-ink">
@@ -233,7 +244,7 @@ function NewRecipe() {
                   <Link href={`/recipes/${saved.recipe.id}`} className="btn-primary h-12 rounded-[14px] text-[15px]">
                     Open it
                   </Link>
-                  <button type="button" onClick={saved.go} className="btn-ghost h-12 rounded-[14px] text-[15px]">
+                  <button type="button" onClick={saved.go} className="btn-outline h-12 text-[15px]">
                     Add it anyway
                   </button>
                 </div>
@@ -250,7 +261,7 @@ function NewRecipe() {
                   <Images size={20} aria-hidden />
                   Add the next screenshot
                 </button>
-                <button type="button" onClick={() => (setHalf(null), fromWords(half.recipe, half.link))} className="btn-ghost h-[52px] rounded-2xl text-base font-bold">
+                <button type="button" onClick={() => (setHalf(null), fromWords(half.recipe, half.link))} className="btn-outline h-[52px] rounded-2xl text-base font-bold">
                   Carry on without steps
                 </button>
               </div>
@@ -274,7 +285,7 @@ function NewRecipe() {
                     </p>
                   </div>
                 )}
-                <button type="button" onClick={() => screens.current?.click()} className={`${needsWords ? "btn-primary" : "btn-ghost"} h-[52px] gap-2 rounded-2xl text-base font-bold`}>
+                <button type="button" onClick={() => screens.current?.click()} className={`${needsWords ? "btn-primary" : "btn-outline"} h-[52px] gap-2 rounded-2xl text-base font-bold`}>
                   <Images size={20} aria-hidden />
                   Choose screenshots
                 </button>
@@ -286,7 +297,7 @@ function NewRecipe() {
                   <span className="text-[13px] leading-snug text-muted">Copy the recipe from the page, a caption or a note, ingredients and steps together.</span>
                   <textarea rows={8} className="w-full rounded-2xl border-[1.5px] border-line bg-surface px-3.5 py-3 text-base leading-snug outline-none focus:border-primary" value={text} onChange={(e) => setText(e.target.value)} />
                 </label>
-                <button type="button" onClick={importText} disabled={!text.trim()} className={`${needsWords && !text.trim() ? "btn-ghost" : "btn-primary"} h-[52px] rounded-2xl text-base font-bold`}>
+                <button type="button" onClick={importText} disabled={!text.trim()} className={`${needsWords && !text.trim() ? "btn-outline" : "btn-primary"} h-[52px] rounded-2xl text-base font-bold`}>
                   Turn into a recipe
                 </button>
               </div>

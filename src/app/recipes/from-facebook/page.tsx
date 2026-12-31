@@ -1,18 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Copy } from "lucide-react";
 import { FullScreen } from "@/components/ui";
 
+/** Always the app's own address, wherever this page is open: a shortcut made on a test copy has to keep working. */
+const address = "https://spooshly.vercel.app/recipes/new#text=";
+
 /** One-time setup of the iPhone shortcut that puts Splooshly in Facebook's share button. The shortcut's address format is read by lib/sharedRecipe.ts. */
 export default function FromFacebookPage() {
   const router = useRouter();
-  const [origin, setOrigin] = useState("");
   const [copied, setCopied] = useState(false);
   const [err, setErr] = useState(false);
-  useEffect(() => setOrigin(window.location.origin), []);
-  const address = `${origin}/recipes/new#text=`;
 
   async function copy() {
     try {

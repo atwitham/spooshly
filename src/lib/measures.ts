@@ -3,7 +3,7 @@
  * measures. Works on the recipe's own wording, so "2 cups flour, sifted"
  * becomes "240 g flour, sifted". Pure; the saved recipe never changes.
  */
-import { COUNT_X_SIZE, NUM, UNIT_WORDS, type Ingredient, fmtAmount, tidy, toNumber } from "./ingredients";
+import { COUNT_X_SIZE, NUM, UNIT_WORDS, type Ingredient, fmtAmount, showFractions, tidy, toNumber } from "./ingredients";
 
 export type Measures = "original" | "us" | "metric";
 
@@ -325,7 +325,11 @@ function matchNumber(food: string, was: number, now: number): string {
 const VOL_OR_WEIGHT = (u: string | null) => (u && WEIGHT_G[u] ? "w" : u && VOLUME_ML[u] ? "v" : null);
 
 /** An ingredient line for `factor` times the recipe, in the measures asked for. */
-export function showIngredient(text: string, factor = 1, to: Measures = "original"): string {
+export const showIngredient = (text: string, factor = 1, to: Measures = "original") => showFractions(ingredientFor(text, factor, to));
+/** A step in the measures asked for. */
+export const showStep = (text: string, to: Measures) => showFractions(convertText(text, to));
+
+function ingredientFor(text: string, factor: number, to: Measures): string {
   if (factor === 1 && to === "original") return text;
   let t = tidy(text);
   let before = "";

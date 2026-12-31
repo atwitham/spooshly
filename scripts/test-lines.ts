@@ -1,7 +1,8 @@
 /** Ingredient lists that lost their line breaks, and lists that must stay as they are. Run: npm test */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { looksRunTogether, parseIngredientLine, parseIngredientList, splitRows, splitRunTogether } from "../src/lib/ingredients";
+import { looksRunTogether, parseIngredientLine, parseIngredientList, showFractions, splitIngredients, splitRows, splitRunTogether } from "../src/lib/ingredients";
+import { showIngredient, showStep } from "../src/lib/measures";
 import { recipeFromText, splitSteps } from "../src/lib/recipeImport";
 
 // As it arrived on Dec 31, 2026.
@@ -77,4 +78,34 @@ test("a recipe already saved in three blocks can be put right in the editor", ()
   assert.deepEqual(grouped(rows.flatMap((r) => parseIngredientLine(r.text, r.group))), WANT);
   assert.equal(rows.some((r) => looksRunTogether(r.text)), false);
   assert.deepEqual(splitRows(rows, (text, group) => ({ text, group })), rows);
+});
+
+test("amounts are shown as one fraction, and only shown that way", () => {
+  const shown: [string, string][] = [
+    ["1 1/2 lbs chicken", "1½ lbs chicken"],
+    ["1-1/2 tsp. kosher salt", "1½ tsp. kosher salt"],
+    ["1/2 cup cornstarch", "½ cup cornstarch"],
+    ["1 ½ cups milk", "1½ cups milk"],
+    ["2 1/2 to 3 1/4 cups", "2½ to 3¼ cups"],
+    ["1 3/16 inch", "1\u20023/16 inch"],
+    ["3/16 inch", "3/16 inch"],
+    ["Cut 2 1/2-inch pieces", "Cut 2 ½-inch pieces"],
+    ["10 1/2 oz can", "10½ oz can"],
+    ["Serve 1\n1/2 cup each", "Serve 1\n½ cup each"],
+  ];
+  for (const [from, to] of shown) assert.equal(showFractions(from), to, from);
+  for (const t of ["80/20 ground beef", "open 24/7", "12/31/2026", "1/2/3", "350°F/180°C", "Salt and pepper", "1.5 lb beef", "half/half"]) assert.equal(showFractions(t), t, t);
+  assert.equal(showIngredient("1 1/2 cup full-fat buttermilk"), "1½ cup full-fat buttermilk");
+  assert.equal(showStep("Add 1 1/2 cups milk.", "original"), "Add 1½ cups milk.");
+});
+
+test("a saved recipe is split the same way, and what was fine is left alone", () => {
+  const saved = [[CHICKEN[1], "For the buttermilk chicken marinade"], [CHICKEN[3], "For the seasoned coating"], [CHICKEN[4], "For the seasoned coating"]].map(([text, group]) => ({ text, qty: 1.5, unit: "lb", name: "chicken", optional: false, group }));
+  const fixed = splitIngredients(saved);
+  assert.deepEqual(grouped(fixed), WANT);
+  assert.deepEqual([...new Set(fixed.map((i) => i.text))].slice(0, 3), ["1 1/2 lbs chicken tenderloins", "1 1/2 cup full-fat buttermilk", "2 tbsp pickle juice"]);
+  assert.ok(!fixed.some((i) => looksRunTogether(i.text)));
+  assert.ok(fixed.length >= 30);
+  const fine = parseIngredientList(["1 lb beef", "Salt and pepper", "2 cups flour"]);
+  assert.deepEqual(splitIngredients(fine), fine);
 });
