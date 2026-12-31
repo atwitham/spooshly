@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { memberFromRequest } from "@/lib/server/auth";
 import { PageError, fetchPage } from "@/lib/server/fetchPage";
 import { captionFrom, pageImages, recipeFromHtml } from "@/lib/recipeImport";
+import { isFacebook } from "@/lib/sharedRecipe";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -12,6 +13,8 @@ export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as { url?: unknown } | null;
   const url = typeof body?.url === "string" ? body.url.trim().slice(0, 2000) : "";
   if (!url) return NextResponse.json({ error: "Paste a link first." }, { status: 400 });
+  // Facebook asks apps not to collect its pages without permission. The app asks for the caption instead.
+  if (isFacebook(url)) return NextResponse.json({ error: "Facebook shares the link but not the words. Add the caption instead.", code: "blocked" }, { status: 422 });
   try {
     const page = await fetchPage(url);
     const recipe = recipeFromHtml(page.html, page.url);
