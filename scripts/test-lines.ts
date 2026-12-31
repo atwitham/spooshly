@@ -220,6 +220,8 @@ test("one amount for several things becomes one ingredient each", () => {
   assert.equal(list.length, 9);
   assert.equal(list[0].name, "rack ribs");
   assert.match(list[0].text, /butcher_box$/);
+  assert.equal(list[7].name, "black pepper");
+  assert.equal(parseIngredientLine("1 bell pepper")[0].name, "bell pepper");
   assert.ok(list.slice(1, 8).every((i) => i.qty === 1 && i.unit === "tbsp"));
   // A line like this doesn't make the rest of the list suspect.
   assert.deepEqual(splitRunTogether(["1 tsp each salt and cumin", "1/4 cup lemon juice 2 lemons"]).slice(2), ["1/4 cup lemon juice 2 lemons"]);
