@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { looksRunTogether, parseIngredientLine, parseIngredientList, showFractions, splitIngredients, splitRows, splitRunTogether } from "../src/lib/ingredients";
 import { showIngredient, showStep } from "../src/lib/measures";
+import { type KitchenView, type Recipe, checkRecipe } from "../src/lib/recipes";
 import { recipeFromText, splitSteps } from "../src/lib/recipeImport";
 
 // As it arrived on Dec 31, 2026.
@@ -108,4 +109,10 @@ test("a saved recipe is split the same way, and what was fine is left alone", ()
   assert.ok(fixed.length >= 30);
   const fine = parseIngredientList(["1 lb beef", "Salt and pepper", "2 cups flour"]);
   assert.deepEqual(splitIngredients(fine), fine);
+});
+
+test("a recipe whose list ran together never reads as ready to make", () => {
+  const r = { ingredients: [{ text: CHICKEN[1], qty: 1.5, unit: "lb", name: "chicken tenderloins", optional: true, group: null }] } as unknown as Recipe;
+  const view = { products: [], packages: [], staples: [], matches: [], list: [] } as unknown as KitchenView;
+  assert.equal(checkRecipe(r, view).ready, false);
 });

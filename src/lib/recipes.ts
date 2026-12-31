@@ -2,7 +2,7 @@
  * What's on hand for a recipe, and which recipes to suggest. Pure.
  */
 import { daysUntil } from "./dates";
-import { ingredientBase, type Ingredient } from "./ingredients";
+import { ingredientBase, looksRunTogether, type Ingredient } from "./ingredients";
 import { scaleIngredients } from "./measures";
 import { fullName, shopItem } from "./shopName";
 import { coreTokens, matchProduct, type NameMatch } from "./match";
@@ -146,7 +146,8 @@ export function ingredientStatus(ing: Ingredient, v: KitchenView): IngredientSta
     return { ...base, status: "have", detail: `${good.length} package${good.length === 1 ? "" : "s"} on hand`, useSoon };
   }
   if (isStaple(ing.name, v.staples)) return { ...base, status: "staple", detail: "Staple", useSoon: false };
-  if (ing.optional) return { ...base, status: "optional", detail: "Optional", useSoon: false };
+  // A whole list in one line often ends in "to taste", but that doesn't make all of it optional.
+  if (ing.optional && !looksRunTogether(ing.text)) return { ...base, status: "optional", detail: "Optional", useSoon: false };
   return { ...base, status: "missing", detail: all.length > 0 ? "What you have is past its date" : null, useSoon: false };
 }
 
