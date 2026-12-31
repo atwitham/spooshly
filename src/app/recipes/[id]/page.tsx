@@ -6,9 +6,9 @@ import { useMemo, useRef, useState } from "react";
 import { CalendarPlus, Check, ChefHat, Clock, ExternalLink, Pencil, Pin, Plus, ShoppingCart, Tag, Trash2, Users } from "lucide-react";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { deleteRecipe, forgetMatch, markRecipe, saveMatches, setRecipeCookbooks, setRecipeIngredients } from "@/lib/extras";
-import { looksRunTogether, splitIngredients } from "@/lib/ingredients";
+import { splitIngredients } from "@/lib/ingredients";
 import { type Measures, readYield, showIngredient, showStep, stepsNameAmounts, yieldLabel } from "@/lib/measures";
-import { type IngredientStatus, type Recipe, checkRecipe, fmtMinutes } from "@/lib/recipes";
+import { type IngredientStatus, type Recipe, checkRecipe, fmtMinutes, recipeRows } from "@/lib/recipes";
 import { titleCase } from "@/lib/match";
 import type { Product } from "@/lib/types";
 import { BackButton, Segmented, Spinner, StatusChip } from "@/components/ui";
@@ -48,6 +48,7 @@ export default function RecipePage() {
   const [confirm, setConfirm] = useState(false);
   const [photoless, setPhotoless] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [settling, setSettling] = useState(false);
 
   // Pin and stars show at once and save one after another, so a quick second tap is never lost.
   const [marks, setMarks] = useState<Partial<Pick<Recipe, "pinned" | "rating" | "tags">>>({});
@@ -102,12 +103,16 @@ export default function RecipePage() {
   };
 
   const away = m.items.filter((i) => i.status === "missing" || i.status === "optional").length;
-  const joined = recipe.ingredients.some((i) => looksRunTogether(i.text));
+  const rows = recipeRows(m);
+  const joined = rows.some((r) => r.joined);
   const split = () =>
     run(async () => {
       const before = recipe.ingredients;
       const after = splitIngredients(before);
       await setRecipeIngredients(id, after);
+      // The notice goes and everything below moves up: a second tap shouldn't land on what's there now.
+      setSettling(true);
+      setTimeout(() => setSettling(false), 700);
       await k.reload();
       k.toast(`Now ${new Set(after.map((i) => `${i.group}|${i.text}`)).size} separate ingredients`, async () => {
         await setRecipeIngredients(id, before);
@@ -201,7 +206,7 @@ export default function RecipePage() {
         </div>
 
         {recipe.ingredients.length > 0 && (
-          <section aria-labelledby="ing-h" className="flex flex-col gap-2.5">
+          <section aria-labelledby="ing-h" className={`flex flex-col gap-2.5 ${settling ? "pointer-events-none" : ""}`}>
             <h2 id="ing-h" className="d m-0 text-[21px] font-extrabold">
               Ingredients
             </h2>
@@ -218,20 +223,23 @@ export default function RecipePage() {
               onChange={setMeasures}
               options={MEASURES}
             />
-            {/* Not while several are one line: they would go on the list as one item. */}
-            {m.need.length > 0 && !joined && (
+            {m.need.length > 0 && (
               <button type="button" disabled={busy || toBuy.length === 0} onClick={() => run(() => addIngredients(toBuy))} className="btn-primary h-[52px] text-[15px]">
                 {toBuy.length === 0 ? <Check size={20} aria-hidden /> : <ShoppingCart size={20} strokeWidth={1.9} aria-hidden />}
                 {toBuy.length === 0 ? "Everything missing is on your list" : `Add ${toBuy.length} missing to my list`}
               </button>
             )}
             {/* Said once here, so each row only has to say what you do have. */}
-            <p className="m-0 px-1 text-sm text-muted">{away === m.items.length ? "None of these are in your kitchen yet." : away > 0 ? "The ticked ones are in your kitchen. The rest aren’t." : m.need.length > 0 ? "You’re only low on some of these." : "You have everything for this."}</p>
+            {(!joined || away === m.items.length) && <p className="m-0 px-1 text-sm text-muted">{away === m.items.length ? "None of these are in your kitchen yet." : away > 0 ? "The ticked ones are in your kitchen. The rest aren’t." : m.need.length > 0 ? "You’re only low on some of these." : "You have everything for this."}</p>}
             <div className="card overflow-hidden py-1">
-              {m.items.map((it, i) => (
+              {rows.map(({ ingredient, items: [it, ...more], joined: several }, i) => (
                 <div key={i}>
-                  {it.ingredient.group && it.ingredient.group !== m.items[i - 1]?.ingredient.group && <div className="border-t border-divider px-4 pb-0.5 pt-3 text-[13px] font-bold text-muted first:border-t-0">{it.ingredient.group}</div>}
-                  <IngredientRow item={it} label={m.items.some((o) => o.ingredient.text === it.ingredient.text && o.ingredient.name !== it.ingredient.name) ? titleCase(it.ingredient.name) : showIngredient(it.ingredient.text, times, measures)} busy={busy} onAdd={() => run(() => addIngredients([it]))} onMatch={() => setMatch(it)} first={i === 0} />
+                  {ingredient.group && ingredient.group !== rows[i - 1]?.ingredient.group && <div className="border-t border-divider px-4 pb-0.5 pt-3 text-[13px] font-bold text-muted first:border-t-0">{ingredient.group}</div>}
+                  {several ? (
+                    <SeveralRow items={[it, ...more]} text={ingredient.text} label={showIngredient(ingredient.text)} busy={busy} onAdd={(need) => run(() => addIngredients(need))} first={i === 0} />
+                  ) : (
+                    <IngredientRow item={it} label={m.items.some((o) => o.ingredient.text === it.ingredient.text && o.ingredient.name !== it.ingredient.name) ? titleCase(it.ingredient.name) : showIngredient(it.ingredient.text, times, measures)} busy={busy} onAdd={() => run(() => addIngredients([it]))} onMatch={() => setMatch(it)} first={i === 0} />
+                  )}
                 </div>
               ))}
             </div>
@@ -313,7 +321,22 @@ export default function RecipePage() {
   );
 }
 
-function IngredientRow({ item, label, busy, onAdd, onMatch, first }: { item: IngredientStatus; label: string; busy: boolean; onAdd: () => void; onMatch: () => void; first: boolean }) {
+/** Several ingredients still saved as one line: what's missing counts, and is added, one by one. */
+function SeveralRow({ items, text, label, busy, onAdd, first }: { items: IngredientStatus[]; text: string; label: string; busy: boolean; onAdd: (need: IngredientStatus[]) => void; first: boolean }) {
+  const need = items.filter((i) => i.status === "missing" || i.status === "low");
+  const have = items.filter((i) => i.status === "have" || i.status === "staple").length;
+  const item: IngredientStatus = {
+    ...items[0],
+    ingredient: { ...items[0].ingredient, text, name: `these ${need.length}` },
+    product: null,
+    status: need.length ? "missing" : "have",
+    detail: have ? `You have ${have} of these ${items.length}` : null,
+    onList: need.every((i) => i.onList),
+  };
+  return <IngredientRow item={item} label={label} busy={busy} onAdd={() => onAdd(need)} first={first} />;
+}
+
+function IngredientRow({ item, label, busy, onAdd, onMatch, first }: { item: IngredientStatus; label: string; busy: boolean; onAdd: () => void; onMatch?: () => void; first: boolean }) {
   const { status, ingredient, product } = item;
   const ok = status === "have" || status === "staple";
   const buy = status === "missing" || status === "low" || status === "optional";
@@ -324,7 +347,7 @@ function IngredientRow({ item, label, busy, onAdd, onMatch, first }: { item: Ing
       <span aria-hidden className={`flex h-6 w-6 flex-none items-center justify-center rounded-full ${ok ? "bg-primary text-white" : status === "low" ? "bg-warn-tint text-warn-ink" : "border-2 border-[#CBD5CC]"}`}>
         {ok ? <Check size={14} strokeWidth={3.2} /> : status === "low" ? <span className="text-sm font-extrabold">!</span> : null}
       </span>
-      <button type="button" onClick={onMatch} aria-label={`${label}. ${said || (ok ? "" : "Not in your kitchen")}. Change what this matches`} className="flex min-w-0 flex-1 flex-col text-left">
+      <button type="button" disabled={!onMatch} onClick={onMatch} aria-label={`${label}. ${said || (ok ? "" : "Not in your kitchen")}.${onMatch ? " Change what this matches" : ""}`} className="flex min-w-0 flex-1 flex-col text-left">
         <span className="text-[16px] font-semibold leading-snug">{label}</span>
         {said && <span className={`text-[13px] ${status === "low" ? "font-semibold text-warn-ink" : "text-muted"}`}>{said}</span>}
       </button>

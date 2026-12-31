@@ -1,9 +1,10 @@
 /** Ingredient lists that lost their line breaks, and lists that must stay as they are. Run: npm test */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { looksRunTogether, parseIngredientLine, parseIngredientList, showFractions, splitIngredients, splitRows, splitRunTogether } from "../src/lib/ingredients";
+import { looksRunTogether, parseIngredientLine, allIngredients, parseIngredientList, showFractions, splitIngredients, splitRows, splitRunTogether } from "../src/lib/ingredients";
 import { showIngredient, showStep } from "../src/lib/measures";
-import { type KitchenView, type Recipe, checkRecipe } from "../src/lib/recipes";
+import { type MealOnPlan, planNeeds } from "../src/lib/plan";
+import { type KitchenView, type Recipe, checkRecipe, recipeRows } from "../src/lib/recipes";
 import { recipeFromText, splitSteps } from "../src/lib/recipeImport";
 
 // As it arrived on Dec 31, 2026.
@@ -115,4 +116,82 @@ test("a recipe whose list ran together never reads as ready to make", () => {
   const r = { ingredients: [{ text: CHICKEN[1], qty: 1.5, unit: "lb", name: "chicken tenderloins", optional: true, group: null }] } as unknown as Recipe;
   const view = { products: [], packages: [], staples: [], matches: [], list: [] } as unknown as KitchenView;
   assert.equal(checkRecipe(r, view).ready, false);
+});
+
+/** One ingredient whose package size, or same amount said another way, comes last. */
+const SAID_TWICE = [
+  "1 can cream of chicken soup 10.5 oz can",
+  "1 bag frozen french fries 32 oz bag",
+  "2 cups shredded cheddar cheese 8 oz block",
+  "1 bottle BBQ sauce 18 oz bottle",
+  "1 packet ranch seasoning 1 oz packet",
+  "1 cup diced tomatoes 14.5 oz undrained",
+  "1 package cream cheese 8 oz room temperature",
+  "1 package Oreo cookies 14.3 oz family size",
+  "1 pkg instant vanilla pudding 3.4 oz dry mix",
+  "1 bag egg noodles 12 oz bag, cooked",
+  "1/2 cup butter 1 stick unsalted",
+  "1 cup uncooked rice 3 cups cooked",
+  "1 pound of bacon 12 slices cooked and crumbled",
+  "1 cup all-purpose flour 125 grams sifted",
+  "1 tablespoon minced garlic 3 cloves garlic",
+  "1 container Cool Whip 8 oz thawed",
+  "3 large carrots 2 cups sliced",
+  "1 pkg hot dogs 16 oz beef franks",
+  "1 bag tortilla chips 13 oz restaurant style",
+  "1 can coconut milk 13.5 oz full fat",
+  "2 cans tuna 5 oz each in water",
+  "1 bag shredded mozzarella 8 oz low moisture",
+  "2 lbs russet potatoes 4 large potatoes peeled",
+  "1 cup chopped onion 1 large onion",
+  "1 stick butter 1/2 cup melted and cooled",
+  "1 box spaghetti 16 oz box Barilla",
+  "1 jar marinara sauce 24 oz jar of your favorite",
+  "1 cup heavy whipping cream 240 ml cold",
+  "Chicken breast 2 lbs Olive oil 2 tbsp Garlic 4 cloves Paprika 1 tsp"
+];
+test("a size or a second way of saying the amount isn't another ingredient", () => {
+  const broken = "1 cup sugar 2 tbsp milk 1 tsp vanilla extract 2 large eggs";
+  for (const l of SAID_TWICE) {
+    assert.equal(looksRunTogether(l), false, l);
+    // Nor when another line in the list really did run together.
+    assert.deepEqual(splitRunTogether([broken, l]).slice(4), [l]);
+  }
+});
+
+test("a size stays with its food inside a list that ran together", () => {
+  const cases: [string, string[]][] = [
+    ["1 can cream of chicken soup 10.5 oz can 2 cups cooked rice 1 lb chicken breast 1/8 tsp cloves", ["1 can cream of chicken soup 10.5 oz can", "2 cups cooked rice", "1 lb chicken breast", "1/8 tsp cloves"]],
+    ["1 cup brown sugar 1 cup sugar 1 tsp garlic powder 2 cloves garlic", ["1 cup brown sugar", "1 cup sugar", "1 tsp garlic powder", "2 cloves garlic"]],
+    ["1 can black beans 1 can corn 8 oz cream cheese 1 packet taco seasoning", ["1 can black beans", "1 can corn", "8 oz cream cheese", "1 packet taco seasoning"]],
+    ["1 stick butter For the filling 16 oz cream cheese 1 cup sugar 2 eggs", ["1 stick butter", "For the filling", "16 oz cream cheese", "1 cup sugar", "2 eggs"]],
+    ["1 lb beef 1 tsp cumin 3 garlic cloves 1 onion salt to taste", ["1 lb beef", "1 tsp cumin", "3 garlic cloves", "1 onion", "salt to taste"]],
+    ["2 cups sugar 1 tsp vanilla 1 9-inch pie crust", ["2 cups sugar", "1 tsp vanilla", "1 9-inch pie crust"]],
+    ["✅ 1 cup rice ✅ 2 cups water ✅ 1 tsp salt", ["1 cup rice", "2 cups water", "1 tsp salt"]],
+    ["1 cup rice, 2 cups water, 1 tsp salt, 1 tbsp butter", ["1 cup rice", "2 cups water", "1 tsp salt", "1 tbsp butter"]],
+    ["1 cup flour 2 eggs 1 tsp salt", ["1 cup flour", "2 eggs", "1 tsp salt"]],
+  ];
+  for (const [line, want] of cases) {
+    assert.equal(looksRunTogether(line), true, line);
+    assert.deepEqual(splitRunTogether([line], true), want);
+  }
+  for (const l of ["1 lb chicken, cut up, skin on", "2 cups stock, 1 more if needed, warm", "1 cup butter, 2 sticks, softened"]) assert.equal(looksRunTogether(l), false, l);
+});
+
+test("shopping from a recipe that ran together leaves nothing out", () => {
+  const line = (text: string, group: string) => ({ ...parseIngredientLine(text, group)[0], text, group });
+  const ingredients = [line(CHICKEN[1], "Marinade"), line(CHICKEN[3], "Coating"), line(CHICKEN[4], "Coating"), ...parseIngredientLine("2 lemons")];
+  const recipe = { id: "r", title: "Chicken", ingredients, steps: [] } as unknown as Recipe;
+  const fixed = { ...recipe, ingredients: splitIngredients(ingredients) } as Recipe;
+  const view = { products: [], packages: [], staples: ["salt"], matches: [], list: [] } as unknown as KitchenView;
+  const m = checkRecipe(recipe, view);
+  assert.equal(m.need.length, checkRecipe(fixed, view).need.length);
+  assert.ok(m.need.length > 15);
+  const names = (r: Recipe) => planNeeds([{ meal: { times: 2, cooked_at: null }, recipe: r } as unknown as MealOnPlan], view).map((s) => `${s.ingredient.name} ${s.ingredient.qty}`);
+  assert.deepEqual(names(recipe), names(fixed));
+  const rows = recipeRows(m);
+  assert.deepEqual(rows.map((r) => r.joined), [true, true, true, false]);
+  assert.equal(rows.reduce((n, r) => n + r.items.length, 0), m.items.length);
+  assert.equal(rows[3].items[0].ingredient.name, "lemons");
+  assert.equal(allIngredients(fixed.ingredients), fixed.ingredients);
 });

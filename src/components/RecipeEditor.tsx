@@ -62,6 +62,9 @@ export default function RecipeEditor({
   const [minutes, setMinutes] = useState(r0.total_minutes ? String(r0.total_minutes) : "");
   const [lines, setLines] = useState<Line[]>(() => (r0.ingredients.length ? toLines(r0.ingredients) : [{ id: nextId++, text: "", group: null, from: [] }]));
   const [steps, setSteps] = useState<{ id: number; text: string }[]>(() => (r0.steps.length ? r0.steps : [""]).map((text) => ({ id: nextId++, text })));
+  /** The lines before and after "Split them up", so it can be undone. */
+  const [unsplit, setUnsplit] = useState<{ before: Line[]; after: Line[] } | null>(null);
+  const split = (before: Line[], after: Line[]) => (setLines(after), setUnsplit({ before, after }));
   /** The ingredient or step being typed in. */
   const [typing, setTyping] = useState<number | null>(null);
   const [notes, setNotes] = useState(r0.notes ?? "");
@@ -283,8 +286,18 @@ export default function RecipeEditor({
 
         <section className="flex flex-col gap-2">
           <h2 className="lbl m-0">Ingredients · one per line</h2>
-          {lines.some((l) => looksRunTogether(l.text)) && (
-            <RanTogether onSplit={() => setLines((p) => splitRows(p, (text, group) => ({ id: nextId++, text, group, from: [] })))} />
+          {lines.some((l) => looksRunTogether(l.text)) ? (
+            <RanTogether onSplit={() => split(lines, splitRows(lines, (text, group) => ({ id: nextId++, text, group, from: [] })))} />
+          ) : (
+            // Until a line is changed: undoing after that would lose the change.
+            unsplit?.after === lines && (
+              <div role="status" className="flex min-h-[52px] items-center gap-3 rounded-2xl bg-primary-tint pl-4 pr-1.5">
+                <span className="flex-1 text-sm font-semibold">Now {lines.length} separate ingredients</span>
+                <button type="button" onClick={() => (setLines(unsplit.before), setUnsplit(null))} className="h-11 px-3 text-[15px] font-bold text-primary-press">
+                  Undo
+                </button>
+              </div>
+            )
           )}
           {lines.map((l, i) => (
             <div key={l.id} className="flex flex-col gap-2">

@@ -1,6 +1,7 @@
 /** Search, filters and sorting for the recipe lists. Pure. */
 import { coreTokens, titleCase } from "./match";
 import { tokens } from "./normalize";
+import { allIngredients } from "./ingredients";
 import type { Recipe, RecipeMatch } from "./recipes";
 import { HOUSE_STAPLE, isStaple } from "./staple";
 
@@ -47,7 +48,7 @@ export const isFiltering = (f: RecipeFilter) => !!f.q.trim() || f.ingredients.le
 /** "chicken" finds chicken thighs; "chicken thighs" doesn't find chicken broth. */
 export function hasIngredient(r: Recipe, wanted: string): boolean {
   const w = coreTokens(wanted);
-  return w.length > 0 && r.ingredients.some((i) => w.every((x) => coreTokens(i.name).includes(x)));
+  return w.length > 0 && allIngredients(r.ingredients).some((i) => w.every((x) => coreTokens(i.name).includes(x)));
 }
 
 export function applyFilter(list: RecipeMatch[], f: RecipeFilter): RecipeMatch[] {
@@ -63,7 +64,7 @@ export function applyFilter(list: RecipeMatch[], f: RecipeFilter): RecipeMatch[]
     if (tags.length && !(r.tags ?? []).some((t) => tags.includes(t.toLowerCase()))) return false;
     if (!f.ingredients.every((i) => hasIngredient(r, i))) return false;
     if (!words.length) return true;
-    const hay = tokens(`${r.title} ${(r.tags ?? []).join(" ")} ${r.ingredients.map((i) => i.name).join(" ")}`);
+    const hay = tokens(`${r.title} ${(r.tags ?? []).join(" ")} ${allIngredients(r.ingredients).map((i) => i.name).join(" ")}`);
     return words.every((w) => hay.some((h) => h.startsWith(w)));
   });
 }
@@ -89,7 +90,7 @@ export function commonIngredients(recipes: Recipe[], skip: string[] = []): strin
   const no = new Set(skip.map((s) => coreTokens(s).join(" ")));
   for (const r of recipes) {
     const mine = new Set<string>();
-    for (const i of r.ingredients) {
+    for (const i of allIngredients(r.ingredients)) {
       const core = coreTokens(i.name);
       const key = core.join(" ");
       if (!core.length || core.length > 3 || no.has(key) || mine.has(key)) continue;

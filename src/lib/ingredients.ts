@@ -214,6 +214,17 @@ const SIZE_WORD = /^(?:(?:extra[- ])?large|medium|small|whole|big|heaping|scant|
 /** Things recipes list with no amount. Only looked for in lines that have run together. */
 const BARE_START = /(?:(?:Kosher|Sea|Table|Flaky|Fine|Coarse)\s+[Ss]alt|Salt|Freshly\s+(?:ground|cracked)|(?:Black\s+[Pp]epper|Pepper)(?=\s+to\s+taste)|Pinch\s+of|Dash\s+of|Handful\s+of|(?:Juice|Zest)\s+(?:and\s+\w+\s+)?(?:of|from)|(?:Vegetable\s+oil|Canola\s+oil|Olive\s+oil|Peanut\s+oil|Neutral\s+oil|Avocado\s+oil|Oil)\s+for|(?:Nonstick\s+)?[Cc]ooking\s+[Ss]pray|(?:Fresh|Chopped|Sliced|Minced|Grated|Shredded|Lemon|Lime)\s+[\p{L} ]{2,30}?\s(?:for|to)\s+(?:garnish|serving|serve|topping|taste))/u;
 
+/** Lists copied with their ticks and dots: "✅ 1 cup rice ✅ 2 cups water". */
+const BULLET = /(?:^|\s)[✅✔☑☐□■●○•▪▫◦‣➡👉🔸🔹🔶🔷⭐·*]\uFE0F?\s*/gu;
+/** Packages, and words that only describe: "10.5 oz can", "8 oz room temperature", "3 cups cooked". */
+const PACKED = /^(?:cans?|tins?|bags?|bottles?|box(?:es)?|jars?|packages?|pkgs?|packets?|packs?|envelopes?|containers?|tubs?|cartons?|pouch(?:es)?|tubes?|sleeves?|blocks?|bricks?|logs?|trays?|bars?|rolls?|wheels?|cases?|sachets?|cups?)$/i;
+const DESCRIBES = /^(?:about|approx|approximately|roughly|around|plus|minus|or|and|of|in|on|the|a|an|to|for|from|with|without|into|per|each|total|net|wt|weight|size|sizes|style|brand|variety|flavou?r|kind|type|your|favou?rite|any|like|such|as|if|you|can|extra|more|less|half|full|low|reduced|fat|sodium|sugar-free|free|part|skim|moisture|family|value|party|snack|large|medium|small|big|mini|jumbo|regular|standard|whole|raw|dry|wet|dried|fresh|frozen|refrigerated|cold|warm|hot|cool|soft|firm|ripe|lean|plain|pure|organic|original|classic|instant|quick|unsalted|salted|unsweetened|sweetened|boneless|skinless|bone|bone-in|skin|skin-on|cooked|uncooked|room|temperature|temp|melted|mix|thick|thin|cut|florets?|cubes?|pieces?|chunks?|strips?|halves|quarters|optional|needed|taste|divided|leftover|store|bought|homemade|at|not|no|is|are|also|equals?)$/i;
+const describes = (w: string) => w.length < 2 || DESCRIBES.test(w) || PACKED.test(w) || /[^e]ed$/i.test(w) || (/[^l]ly$/i.test(w) && !/^(?:jelly|barley)$/i.test(w));
+const stem = (w: string) => w.toLowerCase().replace(/(?:oes|es|s)$/, (e) => (e === "oes" ? "o" : ""));
+/** The words that name a food. */
+const foodWords = (s: string) =>
+  s.replace(/\([^)]*\)/g, " ").split(/[^\p{L}'’-]+/u).filter((w) => w && !describes(w) && !w.split("-").every((x) => describes(x)));
+
 const parensOpen = (s: string) => (s.match(/\(/g)?.length ?? 0) > (s.match(/\)/g)?.length ?? 0);
 /** Has a word that could be food, not only amounts, sizes and a unit. "1/8 tsp clove" does: its unit comes first. */
 const hasFood = (s: string) => {
@@ -229,6 +240,8 @@ function startsItem(rest: string): "measured" | "counted" | null {
   let after = rest.slice(a[0].length).replace(/^\([^)]*\)\s*/, "");
   // "1 14 oz can tomatoes": the size of the can comes between.
   after = after.replace(new RegExp(`^${AMT}\\s*-?\\s*(?:ounces?|oz|pounds?|lbs?|grams?|g|ml)\\.?\\s+(?=(?:cans?|tins?|packages?|pkgs?|packets?|bags?|box(?:es)?|jars?|bottles?)\\b)`, "i"), "");
+  // "1 9-inch pie crust"
+  after = after.replace(/^\d+(?:\.\d+)?\s?-?\s?inch(?:es)?\s+(?=\p{L}{3})/iu, "");
   const size = after.match(SIZE_WORD);
   if (size) after = after.slice(size[0].length);
   const w = after.match(/^(\p{L}+)\.?(?=[\s(]|$)/u);
@@ -241,7 +254,53 @@ function startsItem(rest: string): "measured" | "counted" | null {
   return /^\p{L}{3,}/u.test(after) && !NOT_FOOD_NEXT.test(after) ? "counted" : null;
 }
 
+/** Does this amount say again how much of the food before it there is: "1 can chicken soup 10.5 oz can", "1/2 cup butter 1 stick unsalted"? */
+function saysAgain(before: string, rest: string): boolean {
+  const amount = rest.match(AMT_AT);
+  if (!amount) return false;
+  // Up to where the next thing starts.
+  const after = rest.slice(amount[0].length);
+  // "1/4 cup plus 2 tbsp mayo" goes on past its second number.
+  const next = Array.from(after.matchAll(new RegExp(`\\s+(?=${AMT}(?:\\s|[a-z]|$))`, "gi"))).find((m) => !HOLDS_ON.test(after.slice(0, m.index)));
+  let said = (next ? after.slice(0, next.index) : after).replace(/\s(?:For (?:the|your)\s|\p{Lu}[^.\d]{2,45}:).*$/u, "");
+  const [, unitWord, tail = ""] = said.match(/^(\p{L}+)\.?(?=[\s(,]|$)(.*)$/u) ?? [];
+  const unit = unitWord ? UNIT_WORDS[unitWord.toLowerCase()] : undefined;
+  if (unit) said = tail.trim();
+  const bare = said.search(new RegExp(`(?<=\\S\\s)(?:${BARE_START.source})`, "u"));
+  if (bare > 0) said = said.slice(0, bare);
+  // "1/8 tsp cloves" is the spice.
+  const own = foodWords(said).filter((w) => !(UNIT_WORDS[w.toLowerCase()] && !(/^cloves?$/i.test(w) && (unit === "tsp" || unit === "tbsp"))));
+  if (!own.length) return true;
+  // The same food again, in other units: "1 tbsp minced garlic 3 cloves garlic". The same units, or a different amount, is a second lot of it.
+  const known = foodWords(before.split(/[,;]/)[0]).filter((w) => !UNIT_WORDS[w.toLowerCase()]).map(stem);
+  if (!own.every((w) => known.includes(stem(w))) || !own.some((w) => stem(w) === known[known.length - 1])) return false;
+  const [a] = parseIngredientLine(before);
+  const [b] = parseIngredientLine(rest.slice(0, amount[0].length) + (unitWord && unit ? `${unitWord} ` : "") + said);
+  if (!a || !b || a.unit === b.unit) return false;
+  const [x, y] = [ingredientBase(a), ingredientBase(b)];
+  return !x || !y || x.kind !== y.kind || (y.base / x.base > 0.75 && y.base / x.base < 1.34);
+}
+
+/** "Chicken breast 2 lbs Olive oil 2 tbsp": the amounts come after, so cutting before them would give each one to the wrong food. */
+function amountsLast(line: string): boolean {
+  if (new RegExp(`^(?:about |around |approx\\.? |~)?(?:${AMT}|(?:an?|one|two|three|four|five|six|half)\\s)`, "i").test(line)) return false;
+  if (/^(?:for (?:the|your)\b|[^\d:]{2,45}:|[^\d]*\b(?:to (?:taste|serve)|as needed|for \p{L}+)[\s,])/iu.test(line)) return false;
+  const first = line.match(new RegExp(`^\\D*?\\s(?:${AMT})\\s*(\\p{L}*)\\.?\\s*(.?)`, "u"));
+  if (!first) return false;
+  const unit = UNIT_WORDS[first[1].toLowerCase()];
+  // It ends on an amount, or a new food starts straight after the first one.
+  return new RegExp(`\\s(?:${AMT})\\s*(?:${Object.keys(UNIT_WORDS).join("|")})\\.?$`, "i").test(line) || /^\p{Ll}/u.test(line) || (unit ? !first[2] || /\p{Lu}/u.test(first[2]) : /^\p{Lu}/u.test(first[1]));
+}
+
 function cut(line: string): { parts: string[]; measured: number } {
+  const whole = { parts: [line], measured: startsItem(line) === "measured" ? 1 : 0 };
+  // Ticks, dots or commas between items that each have their own amount say where to cut.
+  const items = (list: string[]) => list.length > 1 && list.every((x) => !parensOpen(x) && (startsItem(x) ? !saysAgain("", x) : new RegExp(`^(?:${BARE_START.source}|salt\\b)`, "u").test(x)));
+  const ticked = line.split(BULLET).map((x) => x.trim()).filter(Boolean);
+  if (items(ticked)) return joinCuts(ticked);
+  const listed = line.replace(/[,;]$/, "").split(/[,;]\s+/);
+  if (listed.length > 2 && items(listed) && listed.filter((x) => startsItem(x) === "measured").length > 1) return joinCuts(listed);
+  if (amountsLast(line)) return whole;
   const parts: string[] = [];
   let from = 0;
   let measured = startsItem(line) === "measured" ? 1 : 0;
@@ -253,23 +312,32 @@ function cut(line: string): { parts: string[]; measured: number } {
     const rest = line.slice(at);
     // "about 1 1/2 pounds": a fraction right after a number is the rest of it.
     if (/(?:^|\s)\d+$/.test(before) && /^(?:\d+[/⁄]\d|[¼½¾⅓⅔⅛⅜⅝⅞])/.test(rest)) continue;
-    const heading = rest.match(/^(?:For (?:the |your )?[^:\d.]{2,45}|(?:\p{Lu}[\p{L}’'&-]*\s?){1,4}(?:[\p{Ll}’'&-]+\s?){0,3}):(?=\s|$)/u);
-    const bare = !heading && new RegExp(`^(?:${BARE_START.source})`, "u").test(rest);
+    const loose = rest.match(new RegExp(`^For (?:the|your) [\\p{L}’'& -]{2,35}?(?=\\s+(?:${AMT})\\s)`, "u"));
+    const heading = loose ?? rest.match(/^(?:For (?:the |your )?[^:\d.]{2,45}|(?:\p{Lu}[\p{L}’'&-]*\s?){1,4}(?:[\p{Ll}’'&-]+\s?){0,3}):(?=\s|$)/u);
+    const bare = !heading && (new RegExp(`^(?:${BARE_START.source})`, "u").test(rest) || (/^salt (?:and (?:black )?pepper )?to taste\b/.test(rest) && !/(?:garlic|celery|seasoned|pink|himalayan|rock|flaky|fine|coarse)$/i.test(before) && !(/onion$/i.test(before) && startsItem(before) === "measured")));
     // "Salt and Pepper", "Fresh or dried": a joining word means it's all one.
     const kind = heading || (bare && !/(?:\b(?:and|or|of|with|plus|kosher|sea|table|to|freshly|fresh)|[&+,/(-])$/i.test(before)) ? "word" : HOLDS_ON.test(before) && !HEADING_BEFORE.test(before) ? null : startsItem(rest);
-    if (!kind) continue;
+    if (!kind || (kind !== "word" && saysAgain(before, rest))) continue;
     if (kind === "measured") measured++;
     parts.push(before.trim());
     from = at;
   }
   parts.push(line.slice(from).trim());
+  // "1 pkg hot dogs 16 oz beef": with nothing else in the line, that's most likely the size of the package.
+  if (parts.length === 2 && PACKED.test(parts[0].replace(AMT_AT, "").replace(/^\([^)]*\)\s*/, "").split(/[\s.]/)[0]) && !/^\d+\s*cup/i.test(parts[0]) && /^(?:oz|fl oz|lb|g|kg|ml|l)$/.test(parseIngredientLine(parts[1])[0]?.unit ?? "")) return whole;
   return { parts, measured };
+}
+
+/** Pieces already known to be separate, each checked for more inside. */
+function joinCuts(pieces: string[]) {
+  const cuts = pieces.map(cut);
+  return { parts: cuts.flatMap((c) => c.parts), measured: pieces.length + cuts.reduce((n, c) => n + Math.max(0, c.measured - 1), 0) };
 }
 
 /** Two or more amounts, or far too long: probably more than one ingredient. */
 export function looksRunTogether(line: string): boolean {
   const c = cut(line.replace(/\s+/g, " ").trim());
-  return c.parts.length > 1 && c.measured >= 2 && line.length > 30;
+  return c.parts.length > 1 && c.measured >= 2 && (c.parts.length > 2 || line.length > 30);
 }
 
 /** One ingredient per line again. Without `force`, only lines that have clearly run together change. */
@@ -298,6 +366,14 @@ export function splitRows<T extends { text: string; group: string | null }>(rows
     }
     return out;
   });
+}
+
+const splitUp = new WeakMap<Ingredient[], Ingredient[]>();
+/** Every ingredient in a recipe, also when some are still saved as one line, so shopping never leaves any out. */
+export function allIngredients(list: Ingredient[]): Ingredient[] {
+  let all = splitUp.get(list);
+  if (!all) splitUp.set(list, (all = list.some((i) => looksRunTogether(i.text)) ? splitIngredients(list) : list));
+  return all;
 }
 
 /** The same repair for a saved recipe. Ingredients that were fine keep everything they had. */
