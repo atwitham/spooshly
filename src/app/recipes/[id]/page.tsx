@@ -224,7 +224,7 @@ export default function RecipePage() {
               </button>
             )}
             {/* Said once here, so each row only has to say what you do have. */}
-            <p className="m-0 px-1 text-sm text-muted">{away === m.items.length ? "None of these are in your kitchen yet." : away > 0 ? `${away} of these ${away === 1 ? "isn’t" : "aren’t"} in your kitchen.` : m.need.length > 0 ? "You’re only low on some of these." : "You have everything for this."}</p>
+            <p className="m-0 px-1 text-sm text-muted">{away === m.items.length ? "None of these are in your kitchen yet." : away > 0 ? "The ticked ones are in your kitchen. The rest aren’t." : m.need.length > 0 ? "You’re only low on some of these." : "You have everything for this."}</p>
             <div className="card overflow-hidden py-1">
               {m.items.map((it, i) => (
                 <div key={i}>
