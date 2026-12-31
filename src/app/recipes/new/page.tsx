@@ -264,7 +264,7 @@ function NewRecipe() {
                 </span>
                 <span className="text-[13px] leading-snug text-muted">This happens on your phone. The first time takes a little longer.</span>
               </div>
-            ) : half ? null : showText ? (
+            ) : half || (saved && needsWords) ? null : showText ? (
               <div className="card flex flex-col gap-3 p-[18px]">
                 {needsWords && (
                   <div className="flex flex-col gap-1">

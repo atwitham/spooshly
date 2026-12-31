@@ -106,6 +106,14 @@ const COMMENTS = /^(?:most relevant|all comments|newest|all reactions?|(?:write|
 /** The line with the page's name, or the one under it saying when it was posted. */
 const BYLINE = /(?:^|\s|[·•.])follow(?:ing)?\s*$|^(?:\d{1,2}\s?(?:m|h|d|w|y|hrs?|mins?|days?)|just now|yesterday(?: at .*)?|(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.? \d{1,2}(?:, \d{4})?(?: at \d.*)?)\s*(?:[·•.].{0,4})?$/i;
 
+/** Slips photo readers make in every recipe: "Ibs" for lbs, "oll" for oil, "l cup" for 1 cup. */
+const fixSlips = (l: string) =>
+  l
+    .replace(/\b[I|](bs?)\b/g, "l$1")
+    .replace(/\boll\b/g, "oil")
+    .replace(/\bOll\b/g, "Oil")
+    .replace(/^([^\p{L}\p{N}]*)[lI|](?= (?:cups?|tbsp|tsp|tablespoons?|teaspoons?|lbs?|pounds?|oz|ounces?|cans?|sticks?|cloves?|large|medium|small)\b)/u, "$11");
+
 /** The caption's own lines out of one screenshot. */
 function captionLines(raw: string): string[] {
   let lines = raw.replace(/\r/g, "").split("\n").map((l) => l.replace(/[ \t\u00a0]+/g, " ").trim()).filter(Boolean);
@@ -120,7 +128,8 @@ function captionLines(raw: string): string[] {
   return lines
     .slice(byline + 1)
     .map((l) => l.replace(/\s*(?:…|\.\.\.)?\s*\bsee (?:less|more)$/i, "").trim())
-    .filter((l) => l && !CHROME.test(l) && !CHROME.test(words(l) || "0"));
+    .map(fixSlips)
+    .filter((l) => l && !/^(?:#[\p{L}\p{N}_]+\s*)+$/u.test(l) && !CHROME.test(l) && !CHROME.test(words(l) || "0"));
 }
 
 const same = (a: string, b: string) => {
