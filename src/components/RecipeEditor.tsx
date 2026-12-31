@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Camera, ClipboardPaste, ExternalLink, Plus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Camera, ClipboardPaste, Plus, X } from "lucide-react";
 import { type Ingredient, looksRunTogether, parseIngredientLine, showFractions, splitRows } from "@/lib/ingredients";
 import type { RecipeInput } from "@/lib/extras";
 import { FullScreen, centerOnFocus } from "./ui";
@@ -9,6 +9,7 @@ import { useAuth } from "@/lib/AuthProvider";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { findPhoto, isOurs, keepOwnCopy, pastedPhoto, savePhoto } from "@/lib/recipePhoto";
 import { isInstagram } from "@/lib/recipeImport";
+import CreditCard from "./CreditCard";
 import PhotoCropper from "./PhotoCropper";
 import { CookbookPicker, RanTogether, RecipePhoto, TagPicker } from "./recipes";
 
@@ -16,14 +17,6 @@ export interface EditorDraft {
   recipe: RecipeInput;
   cookbookIds: string[];
 }
-
-const hostOf = (url: string) => {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return "the original";
-  }
-};
 
 type Line = { id: number; text: string; group: string | null; from: Ingredient[] };
 let nextId = 1;
@@ -70,9 +63,11 @@ export default function RecipeEditor({
   const [notes, setNotes] = useState(r0.notes ?? "");
   const [books, setBooks] = useState(initial.cookbookIds);
   const [tags, setTags] = useState(r0.tags ?? []);
-  const { planReady } = useKitchen().extras;
+  const { planReady, creditReady } = useKitchen().extras;
   const { householdId } = useAuth();
   const [link, setLink] = useState(r0.source_url ?? "");
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [credit, setCredit] = useState(r0.credit ?? "");
   const [photo, setPhoto] = useState(r0.image_url);
   const [picked, setPicked] = useState<Blob | null>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -142,6 +137,7 @@ export default function RecipeEditor({
         if (!/^https?:$/.test(u.protocol) || !u.hostname.includes(".")) throw new Error();
         source = u.toString();
       } catch {
+        setLinkOpen(true);
         return setErr("The original link doesn’t look like a web address.");
       }
     }
@@ -161,7 +157,7 @@ export default function RecipeEditor({
       let image_url = askForPhoto && unseen && !picked ? null : photo;
       if (householdId && (picked || image_url)) image_url = picked ? await savePhoto(picked, householdId) : await keepOwnCopy(image_url, householdId);
       await onSave({
-        recipe: { ...r0, image_url, title: name, servings: servings.trim() || null, total_minutes: Number(minutes) > 0 ? Math.round(Number(minutes)) : null, ingredients, steps: steps.map((s) => s.text.trim()).filter(Boolean), notes, source_url: source, tags },
+        recipe: { ...r0, image_url, title: name, servings: servings.trim() || null, total_minutes: Number(minutes) > 0 ? Math.round(Number(minutes)) : null, ingredients, steps: steps.map((s) => s.text.trim()).filter(Boolean), notes, source_url: source, credit: credit.trim() || null, tags },
         cookbookIds: books,
       });
     } catch (e) {
@@ -262,6 +258,7 @@ export default function RecipeEditor({
           <span className="lbl">Recipe name</span>
           <input className="fld" value={name} onChange={(e) => setName(e.target.value)} onFocus={centerOnFocus} placeholder="Sheet-pan chicken" />
         </label>
+        <CreditCard credit={creditReady ? credit : null} onCredit={setCredit} link={link} onLink={setLink} open={linkOpen} onOpen={setLinkOpen} />
         <div className="grid grid-cols-2 gap-2.5">
           <label className="flex flex-col gap-1.5">
             <span className="lbl">Servings</span>
@@ -363,18 +360,6 @@ export default function RecipeEditor({
           <span className="lbl">Your notes</span>
           <textarea className={area} rows={Math.max(2, rows(notes, 38))} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Double the garlic next time" />
         </label>
-        <div className="flex flex-col gap-1.5">
-          <label className="flex flex-col gap-1.5">
-            <span className="lbl">Original link</span>
-            <input className="fld !text-[15px]" type="url" inputMode="url" autoCapitalize="none" value={link} onChange={(e) => setLink(e.target.value)} onFocus={centerOnFocus} placeholder="https://" />
-          </label>
-          {r0.source_url && link === r0.source_url && (
-            <a href={r0.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 self-start py-1 text-sm font-bold text-primary">
-              Open on {hostOf(r0.source_url)}
-              <ExternalLink size={14} aria-hidden />
-            </a>
-          )}
-        </div>
       </div>
     </FullScreen>
   );

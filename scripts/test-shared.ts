@@ -1,7 +1,7 @@
 /** Recipes sent from Facebook's share button, read from made-up screenshots. Run: npm test */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { captionFromScreens, isFacebook, parseShared, recipeFromCaptionText, recipeSiteIn } from "../src/lib/sharedRecipe";
+import { captionFromScreens, creatorIn, cutShort, isFacebook, onlyLink, postLinkIn, postSite, recipeFromCaptionText, recipeSiteIn, searchFor } from "../src/lib/sharedRecipe";
 import { linkKey } from "../src/lib/links";
 
 const LINK = "https://www.facebook.com/share/r/abc123/?mibextid=xyz";
@@ -12,18 +12,6 @@ const ings = (r: ReturnType<typeof read>) => Array.from(new Set(r?.ingredients.m
 test("Facebook links are known by their address, look-alikes aren't", () => {
   for (const l of [LINK, "facebook.com/reel/123", "https://m.facebook.com/story.php?story_fbid=1&id=2", "https://fb.watch/abc/"]) assert.equal(isFacebook(l), true, l);
   for (const l of ["https://notfacebook.com/a", "https://facebook.com.example.com/", "https://example.com/?u=facebook.com", "", "javascript:facebook.com"]) assert.equal(isFacebook(l), false, l);
-});
-
-test("what the shortcut sends is read with the link last, plain or encoded", () => {
-  const text = "Soup & bread\n50% cream #soup\nlink=not this";
-  assert.deepEqual(parseShared(`#text=${encodeURIComponent(text)}&link=${LINK}&x=1`), { link: `${LINK}&x=1`, text });
-  assert.deepEqual(parseShared(`#text=${encodeURIComponent(text)}&link=${encodeURIComponent(LINK)}`), { link: LINK, text });
-  assert.deepEqual(parseShared(`#text=100%25&link=Look%20at%20this%20${LINK}`), { link: LINK, text: "100%" });
-  assert.deepEqual(parseShared("#text=50% cream"), { link: "", text: "50% cream" });
-  assert.deepEqual(parseShared(`#link=${LINK}`), { link: LINK, text: "" });
-  assert.equal(parseShared(""), null);
-  assert.equal(parseShared("#section"), null);
-  assert.equal(parseShared("#text=&link=javascript:alert(1)"), null);
 });
 
 const REEL = `9:41 5G 87
@@ -109,4 +97,70 @@ test("slips the photo reader makes are put right, real words are left alone", ()
   const r = read("Slip Test Stew\nINGREDIENTS\n1.5 Ibs beef\n2 tbsp olive oll\nl cup broth\nI large onion\n1 Ib carrots\nDIRECTIONS\n1. Cook it all.\n2. Roll up and serve.\n#stew #dinner")!;
   assert.deepEqual(ings(r), ["1.5 lbs beef", "2 tbsp olive oil", "1 cup broth", "1 large onion", "1 lb carrots"]);
   assert.deepEqual(r.steps, ["Cook it all.", "Roll up and serve."]);
+});
+
+const PASTE = "Lemon Orzo 🍋\n🛒 INGREDIENTS\n1.5 lbs chicken thighs\n2 tbsp olive oil\n1 cup orzo\n2 1/2 cups broth\nDIRECTIONS\n1. Brown the chicken for 6 minutes.\n2. Add the orzo and broth.\n3. Simmer for 10 minutes.";
+const check = (text: string, title = /^Lemon Orzo/) => {
+  const r = recipeFromCaptionText(text)!;
+  assert.ok(r, text);
+  assert.match(r.title, title);
+  assert.deepEqual(ings(r), ["1.5 lbs chicken thighs", "2 tbsp olive oil", "1 cup orzo", "2 1/2 cups broth"]);
+  assert.deepEqual(r.steps, ["Brown the chicken for 6 minutes.", "Add the orzo and broth.", "Simmer for 10 minutes."]);
+};
+
+test("a link copied with the words is never the name, an ingredient or a step", () => {
+  for (const l of [LINK, "https://www.instagram.com/reel/AbC/?igsh=1", "https://www.example.com/lemon-orzo", "www.example.com/lemon-orzo"]) {
+    check(`${l}\n${PASTE}`);
+    check(`${PASTE}\n${l}`);
+    const r = recipeFromCaptionText(`Lemon Orzo\nIngredients\n1 cup orzo\n2 cups broth\n${l}`)!;
+    assert.deepEqual(ings(r), ["1 cup orzo", "2 cups broth"]);
+  }
+  check(PASTE.replace("🍋", `🍋 ${LINK}`));
+  assert.equal(postLinkIn(`${PASTE}\n${LINK}`), LINK);
+  assert.equal(postLinkIn(`${PASTE}\nhttps://www.example.com/lemon-orzo`), null);
+});
+
+test("the page's name above a caption isn't the recipe's name, and real names stay", () => {
+  for (const n of ["Made Up Kitchen", "@madeup.kitchen", "made_up_kitchen", "Cooking With Test", "Made Up Kitchen · Follow", "Made Up Kitchen\nDecember 28 at 4:05 PM · 🌐"]) check(`${n}\n${PASTE}`);
+  for (const n of ["Chef Salad", "Chicken Kitchen Sink Soup", "Meatloaf", "Tomato Soup For Cooks"]) assert.equal(recipeFromCaptionText(`${n}\nIngredients\n1 cup water\n2 cups rice\nMethod\n1. Cook it all.`)!.title, n);
+});
+
+test("captions that lost every line break are laid out again", () => {
+  check(PASTE.replace(/\n/g, " "));
+  check(PASTE.replace(/\n/g, " ") + " #dinner #orzo");
+  check(PASTE.replace("🛒 INGREDIENTS", "Ingredients:").replace("DIRECTIONS", "Method:").replace(/\n/g, " "));
+  check(PASTE.replace("DIRECTIONS\n", "").replace(/\n/g, " "));
+  check(PASTE.replace("🛒 INGREDIENTS\n", "").replace(/\n/g, " "));
+  check(PASTE.replace(/\n/g, "\r\n"));
+});
+
+test("long ordinary lines and stories aren't pulled apart", () => {
+  const story = "My grandmother made this with simple ingredients you already have, and her method never failed us in 40 years of Sunday dinners at the lake.";
+  assert.equal(recipeFromCaptionText(story), null);
+  const r = recipeFromCaptionText(`Test Stew\n${story}\nIngredients\n2 lbs beef\n1 cup broth\nDirections\n1. Brown the beef in a heavy pan for 10 minutes, then add the broth, cover it and let it simmer until it is tender, about 2 hours.`)!;
+  assert.equal(r.title, "Test Stew");
+  assert.equal(r.steps.length, 1);
+  assert.deepEqual(ings(r), ["2 lbs beef", "1 cup broth"]);
+});
+
+test("only a link is taken as a link", () => {
+  assert.equal(onlyLink(` ${LINK} `), LINK);
+  assert.equal(onlyLink(`Look at this! ${LINK}`), LINK);
+  assert.equal(onlyLink("www.example.com/soup"), "https://www.example.com/soup");
+  assert.equal(onlyLink("example.com/soup"), "https://example.com/soup");
+  for (const t of ["Soup", "salt.pepper", "1/2 cup sugar", "a@b.com", "", `${PASTE}\n${LINK}`, "javascript:alert(1)", "https://user:pass@example.com/a"]) assert.equal(onlyLink(t), null, t);
+  assert.deepEqual([LINK, "https://www.instagram.com/p/x/", "https://youtu.be/x", "https://example.com/a", null].map(postSite), ["Facebook", "Instagram", "YouTube", null, null]);
+});
+
+test("the creator comes only from the line beside Follow", () => {
+  assert.equal(creatorIn([REEL]), "Made Up Kitchen");
+  assert.equal(creatorIn(["9:41\nChef Test Example • Following\nSoup"]), "Chef Test Example");
+  for (const t of ["9:41\nReels\nFollow\nSoup\nIngredients", "Soup\nIngredients\n1 cup water", "Made Up Kitchen\nSoup", "Soup\nIngredients\nFor more, follow"]) assert.equal(creatorIn([t]), null, t);
+});
+
+test("a caption with no recipe becomes a plain web search, and a cut one is noticed", () => {
+  assert.equal(decodeURIComponent(searchFor("Crispy Lemon Test Potatoes 🍋\nComment RECIPE", "Made Up Kitchen").split("q=")[1]), "Made Up Kitchen Crispy Lemon Test Potatoes recipe");
+  assert.equal(cutShort("Orzo\n1 cup orzo\n2 tbsp… See more"), true);
+  assert.equal(cutShort("Follow for more"), false);
+  assert.deepEqual(ings(recipeFromCaptionText("Orzo\nIngredients\n1 cup orzo\n2 cups broth… See more")!), ["1 cup orzo", "2 cups broth"]);
 });

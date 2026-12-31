@@ -10,6 +10,7 @@ import { splitIngredients } from "@/lib/ingredients";
 import { type Measures, readYield, showIngredient, showStep, stepsNameAmounts, yieldLabel } from "@/lib/measures";
 import { type IngredientStatus, type Recipe, checkRecipe, fmtMinutes, recipeRows } from "@/lib/recipes";
 import { titleCase } from "@/lib/match";
+import { postSite } from "@/lib/sharedRecipe";
 import type { Product } from "@/lib/types";
 import { BackButton, Segmented, Spinner, StatusChip } from "@/components/ui";
 import { CookbookPicker, RanTogether, RecipePhoto, ServingsStepper, TagPicker, bookColor, useAddIngredients } from "@/components/recipes";
@@ -72,6 +73,7 @@ export default function RecipePage() {
   const toBuy = m.need.filter((i) => !i.onList);
   const time = fmtMinutes(recipe.total_minutes);
   const y = readYield(recipe.servings);
+  const post = postSite(recipe.source_url);
   const planReady = k.extras.planReady;
   const tags = marks.tags ?? recipe.tags ?? [];
   const shownTags = plainTags(tags);
@@ -165,9 +167,10 @@ export default function RecipePage() {
             )}
           </div>
           {planReady && <Rating recipe={{ rating, tags }} onRate={mark} />}
+          {!isWebLink(recipe.source_url) && recipe.credit && <p className="m-0 text-sm font-bold text-muted">By {recipe.credit}</p>}
           {isWebLink(recipe.source_url) && (
             <a href={recipe.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[32px] items-center gap-1.5 self-start text-sm font-bold text-primary">
-              Original recipe on {host(recipe.source_url)}
+              {recipe.credit ? `By ${recipe.credit} on` : post ? "Original post on" : "Original recipe on"} {post ?? host(recipe.source_url)}
               <ExternalLink size={15} aria-hidden />
             </a>
           )}

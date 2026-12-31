@@ -24,6 +24,8 @@ export interface Recipe {
   pinned?: boolean;
   rating?: number | null;
   tags?: string[];
+  /** Who made it. Arrives with the Dec 31 database step. */
+  credit?: string | null;
   added_by: string | null;
   created_at: string;
   updated_at: string;

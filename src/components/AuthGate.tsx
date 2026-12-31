@@ -3,7 +3,6 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useAuth } from "@/lib/AuthProvider";
-import { hasShared, keepShared } from "@/lib/sharedRecipe";
 import { KitchenProvider, useKitchen } from "@/lib/KitchenProvider";
 import NavBar from "./NavBar";
 import PullToRefresh from "./PullToRefresh";
@@ -55,13 +54,9 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (loading || isOpenPage) return;
-    if (!user && !isLoginPage) {
-      // A recipe shared from another app waits here until they're in.
-      if (pathname === "/recipes/new") keepShared(window.location.hash);
-      router.replace("/login");
-    }
-    if (user && isLoginPage) router.replace(hasShared() ? "/recipes/new" : "/");
-  }, [user, loading, isLoginPage, isOpenPage, pathname, router]);
+    if (!user && !isLoginPage) router.replace("/login");
+    if (user && isLoginPage) router.replace("/");
+  }, [user, loading, isLoginPage, isOpenPage, router]);
 
   if (isOpenPage) return <>{children}</>;
 

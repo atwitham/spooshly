@@ -21,9 +21,11 @@ export interface Extras {
   matches: NameMatch[];
   /** Meal plan, pins, ratings and tags: false until the Dec 28 database step. */
   planReady: boolean;
+  /** Recipes can keep who made them: false until the Dec 31 database step. */
+  creditReady: boolean;
   meals: PlannedMeal[];
 }
-export const emptyExtras: Extras = { planReady: false, meals: [], ready: false, recipes: [], cookbooks: [], entries: [], matches: [] };
+export const emptyExtras: Extras = { creditReady: false, planReady: false, meals: [], ready: false, recipes: [], cookbooks: [], entries: [], matches: [] };
 
 const missingTable = (e: unknown) => {
   const x = e as { code?: string; message?: string };
@@ -37,6 +39,12 @@ async function loadMeals(householdId: string): Promise<PlannedMeal[] | null> {
     if (missingTable(e)) return null;
     throw e;
   }
+}
+
+/** Every saved recipe has the field once the step has been run. With none saved yet, ask. */
+async function hasCredit(recipes: Recipe[]): Promise<boolean> {
+  if (recipes.length) return "credit" in recipes[0];
+  return !(await supabase.from("recipes").select("credit").limit(1)).error;
 }
 
 export async function loadExtras(householdId: string): Promise<Extras> {
@@ -55,6 +63,7 @@ export async function loadExtras(householdId: string): Promise<Extras> {
       entries,
       matches,
       planReady: meals !== null,
+      creditReady: await hasCredit(recipes),
       meals: meals ?? [],
     };
   } catch (e) {
@@ -68,8 +77,9 @@ export async function loadExtras(householdId: string): Promise<Extras> {
 // ---------------------------------------------------------------------------
 export type RecipeInput = Omit<ImportedRecipe, "title" | "tags"> & { tags?: string[] } & { title: string; notes: string | null };
 
-const row = (r: RecipeInput, withTags: boolean) => ({
+const row = (r: RecipeInput, withTags: boolean, withCredit: boolean) => ({
   ...(withTags ? { tags: r.tags ?? [] } : {}),
+  ...(withCredit ? { credit: r.credit?.trim() || null } : {}),
   title: r.title.trim() || "Untitled recipe",
   source_url: r.source_url,
   image_url: r.image_url,
@@ -80,15 +90,15 @@ const row = (r: RecipeInput, withTags: boolean) => ({
   notes: r.notes?.trim() || null,
 });
 
-export async function createRecipe(householdId: string, r: RecipeInput, cookbookIds: string[], userId: string | null, withTags: boolean): Promise<string> {
-  const { data, error } = await supabase.from("recipes").insert({ household_id: householdId, added_by: userId, ...row(r, withTags) }).select("id").single();
+export async function createRecipe(householdId: string, r: RecipeInput, cookbookIds: string[], userId: string | null, withTags: boolean, withCredit = false): Promise<string> {
+  const { data, error } = await supabase.from("recipes").insert({ household_id: householdId, added_by: userId, ...row(r, withTags, withCredit) }).select("id").single();
   if (error) throw error;
   await setRecipeCookbooks(householdId, data.id, cookbookIds, []);
   return data.id as string;
 }
 
-export async function updateRecipe(id: string, r: RecipeInput, withTags: boolean) {
-  const { error } = await supabase.from("recipes").update(row(r, withTags)).eq("id", id);
+export async function updateRecipe(id: string, r: RecipeInput, withTags: boolean, withCredit = false) {
+  const { error } = await supabase.from("recipes").update(row(r, withTags, withCredit)).eq("id", id);
   if (error) throw error;
 }
 
