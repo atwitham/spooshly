@@ -102,6 +102,7 @@ export default function RecipePage() {
   };
 
   const away = m.items.filter((i) => i.status === "missing" || i.status === "optional").length;
+  const joined = recipe.ingredients.some((i) => looksRunTogether(i.text));
   const split = () =>
     run(async () => {
       const before = recipe.ingredients;
@@ -204,7 +205,7 @@ export default function RecipePage() {
             <h2 id="ing-h" className="d m-0 text-[21px] font-extrabold">
               Ingredients
             </h2>
-            {recipe.ingredients.some((i) => looksRunTogether(i.text)) && <RanTogether busy={busy} onSplit={split} />}
+            {joined && <RanTogether busy={busy} onSplit={split} />}
             <ServingsStepper y={y} times={times} onChange={setPicked} />
             {times !== 1 && (
               <button type="button" onClick={() => setPicked(1)} className="-mt-1 h-9 self-center text-sm font-bold text-primary">
@@ -217,7 +218,8 @@ export default function RecipePage() {
               onChange={setMeasures}
               options={MEASURES}
             />
-            {m.need.length > 0 && (
+            {/* Not while several are one line: they would go on the list as one item. */}
+            {m.need.length > 0 && !joined && (
               <button type="button" disabled={busy || toBuy.length === 0} onClick={() => run(() => addIngredients(toBuy))} className="btn-primary h-[52px] text-[15px]">
                 {toBuy.length === 0 ? <Check size={20} aria-hidden /> : <ShoppingCart size={20} strokeWidth={1.9} aria-hidden />}
                 {toBuy.length === 0 ? "Everything missing is on your list" : `Add ${toBuy.length} missing to my list`}
