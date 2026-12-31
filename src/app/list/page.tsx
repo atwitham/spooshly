@@ -13,7 +13,7 @@ import { type Category, type Product, type ShoppingListItem, type Unit, UNITS, c
 import { fmtNum, fromBase, toBase, unitKind } from "@/lib/units";
 import { parseDay, todayISO } from "@/lib/dates";
 import { Segmented, Spinner } from "@/components/ui";
-import { parseIngredientLine } from "@/lib/ingredients";
+import { parseIngredientLine, showFractions } from "@/lib/ingredients";
 import { guessCategory } from "@/lib/match";
 import type { Measures } from "@/lib/measures";
 import { hasOther, readAmount, showRow, typedItem } from "@/lib/shopName";
@@ -249,9 +249,9 @@ export default function ShoppingListPage() {
                         <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3.5">
                           <input type="checkbox" checked={it.checked} onChange={() => toggle(it)} className="m-0 h-6 w-6 flex-none accent-primary" />
                           <span className="flex min-w-0 flex-1 flex-col">
-                            <span className={`text-base font-bold ${it.checked ? "text-muted line-through" : ""}`}>{it.title}</span>
+                            <span className={`text-base font-bold ${it.checked ? "text-muted line-through" : ""}`}>{showFractions(it.title)}</span>
                             <span className="text-[13px] text-muted">
-                              {it.small || meta.label}
+                              {showFractions(it.small) || meta.label}
                               {it.source === "suggested" ? " · suggested" : it.source === "recipe" ? " · for a recipe" : ""}
                             </span>
                           </span>

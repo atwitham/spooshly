@@ -98,6 +98,15 @@ textarea {
   .btn-ghost {
     @apply flex items-center justify-center rounded-[14px] bg-surface font-semibold text-ink shadow-soft;
   }
+  /* Boxes that hold the saved words, where "1 1/2" can't be swapped for "1½": the font draws the fraction, and the gap before it is wider. */
+  .fractions {
+    font-variant-numeric: diagonal-fractions;
+    word-spacing: 0.12em;
+  }
+  /* A white button on a white card needs an edge to be seen: 3.5 to 1 against white. */
+  .btn-outline {
+    @apply flex items-center justify-center rounded-[14px] border-[1.5px] border-[#7C8B82] bg-surface font-semibold text-ink active:bg-soft disabled:bg-chip disabled:text-muted;
+  }
   .chip {
     @apply rounded-[14px] border-0 text-[15px] font-bold;
   }

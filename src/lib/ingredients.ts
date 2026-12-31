@@ -21,6 +21,8 @@ const VULGAR: Record<string, string> = {
   "¼": "1/4", "½": "1/2", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8", "⅜": "3/8", "⅝": "5/8", "⅞": "7/8", "⅕": "1/5", "⅖": "2/5", "⅗": "3/5", "⅘": "4/5", "⅙": "1/6", "⅚": "5/6",
 };
 
+const GLYPHS = Object.fromEntries(Object.entries(VULGAR).map(([glyph, f]) => [f, glyph]));
+
 export const UNIT_WORDS: Record<string, string> = {};
 const def = (unit: string, names: string) => names.split(" ").forEach((n) => (UNIT_WORDS[n] = unit));
 def("cup", "cup cups c");
@@ -298,6 +300,18 @@ export function splitRows<T extends { text: string; group: string | null }>(rows
   });
 }
 
+/** The same repair for a saved recipe. Ingredients that were fine keep everything they had. */
+export function splitIngredients(list: Ingredient[]): Ingredient[] {
+  const rows: { text: string; group: string | null; from: Ingredient[] }[] = [];
+  for (const i of list) {
+    const last = rows[rows.length - 1];
+    // "Salt and pepper" is one row that made two ingredients.
+    if (last && last.text === i.text && last.group === (i.group ?? null) && !last.from.some((x) => x.name === i.name)) last.from.push(i);
+    else rows.push({ text: i.text, group: i.group ?? null, from: [i] });
+  }
+  return splitRows(rows, (text, group) => ({ text, group, from: [] })).flatMap((r) => (r.from.length ? r.from : parseIngredientLine(r.text, r.group)));
+}
+
 /** Turns a block of lines into ingredients; "For the sauce:" becomes a group heading. */
 export function parseIngredientList(list: string[]): Ingredient[] {
   const lines = splitRunTogether(list);
@@ -318,6 +332,17 @@ export function parseIngredientList(list: string[]): Ingredient[] {
 const FRACTIONS: [number, string][] = [
   [0.125, "⅛"], [0.25, "¼"], [1 / 3, "⅓"], [0.5, "½"], [2 / 3, "⅔"], [0.75, "¾"],
 ];
+
+/** How an amount is shown: "1 1/2 lbs" as "1½ lbs", since the two numbers sit so close they read as "11/2". For showing only; what's saved stays as written. */
+export function showFractions(text: string): string {
+  return text.replace(/(?<![\d/.,])(?:(\d+)([ \u00a0]+|-))?(\d{1,2})[/⁄](\d{1,2})(?![\d/⁄]|\.\d)(?=(-)?)/g, (m, whole: string | undefined, _gap, top: string, bottom: string, hyphen: string | undefined) => {
+    if (Number(top) >= Number(bottom)) return m;
+    const glyph = GLYPHS[`${top}/${bottom}`];
+    // "2 1/2-inch pieces" can mean two half-inch pieces, so those two numbers stay apart.
+    if (whole) return glyph ? `${whole}${hyphen ? " " : ""}${glyph}` : `${whole}\u2002${top}/${bottom}`;
+    return glyph ?? m;
+  }).replace(/(\d) +([¼½¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚])(?!-)/g, "$1$2");
+}
 
 /** 1.5 → "1½" */
 export function fmtAmount(n: number) {

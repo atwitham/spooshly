@@ -5,13 +5,14 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { CalendarPlus, Check, ChefHat, Clock, ExternalLink, Pencil, Pin, Plus, ShoppingCart, Tag, Trash2, Users } from "lucide-react";
 import { useKitchen } from "@/lib/KitchenProvider";
-import { deleteRecipe, forgetMatch, markRecipe, saveMatches, setRecipeCookbooks } from "@/lib/extras";
-import { type Measures, convertText, readYield, showIngredient, stepsNameAmounts, yieldLabel } from "@/lib/measures";
+import { deleteRecipe, forgetMatch, markRecipe, saveMatches, setRecipeCookbooks, setRecipeIngredients } from "@/lib/extras";
+import { looksRunTogether, splitIngredients } from "@/lib/ingredients";
+import { type Measures, readYield, showIngredient, showStep, stepsNameAmounts, yieldLabel } from "@/lib/measures";
 import { type IngredientStatus, type Recipe, checkRecipe, fmtMinutes } from "@/lib/recipes";
 import { titleCase } from "@/lib/match";
 import type { Product } from "@/lib/types";
 import { BackButton, Segmented, Spinner, StatusChip } from "@/components/ui";
-import { CookbookPicker, RecipePhoto, ServingsStepper, TagPicker, bookColor, useAddIngredients } from "@/components/recipes";
+import { CookbookPicker, RanTogether, RecipePhoto, ServingsStepper, TagPicker, bookColor, useAddIngredients } from "@/components/recipes";
 import { MEASURES, useMeasures } from "@/lib/useMeasures";
 import { Rating } from "@/components/Rating";
 import { STAPLE_BOOK, isStaple, plainTags } from "@/lib/staple";
@@ -99,6 +100,19 @@ export default function RecipePage() {
       setBusy(false);
     }
   };
+
+  const away = m.items.filter((i) => i.status === "missing" || i.status === "optional").length;
+  const split = () =>
+    run(async () => {
+      const before = recipe.ingredients;
+      const after = splitIngredients(before);
+      await setRecipeIngredients(id, after);
+      await k.reload();
+      k.toast(`Now ${new Set(after.map((i) => `${i.group}|${i.text}`)).size} separate ingredients`, async () => {
+        await setRecipeIngredients(id, before);
+        await k.reload();
+      });
+    });
 
   return (
     <div className="mx-auto max-w-[560px]">
@@ -190,6 +204,7 @@ export default function RecipePage() {
             <h2 id="ing-h" className="d m-0 text-[21px] font-extrabold">
               Ingredients
             </h2>
+            {recipe.ingredients.some((i) => looksRunTogether(i.text)) && <RanTogether busy={busy} onSplit={split} />}
             <ServingsStepper y={y} times={times} onChange={setPicked} />
             {times !== 1 && (
               <button type="button" onClick={() => setPicked(1)} className="-mt-1 h-9 self-center text-sm font-bold text-primary">
@@ -208,6 +223,8 @@ export default function RecipePage() {
                 {toBuy.length === 0 ? "Everything missing is on your list" : `Add ${toBuy.length} missing to my list`}
               </button>
             )}
+            {/* Said once here, so each row only has to say what you do have. */}
+            <p className="m-0 px-1 text-sm text-muted">{away === m.items.length ? "None of these are in your kitchen yet." : away > 0 ? `${away} of these ${away === 1 ? "isn’t" : "aren’t"} in your kitchen.` : m.need.length > 0 ? "You’re only low on some of these." : "You have everything for this."}</p>
             <div className="card overflow-hidden py-1">
               {m.items.map((it, i) => (
                 <div key={i}>
@@ -233,7 +250,7 @@ export default function RecipePage() {
               {recipe.steps.map((s, i) => (
                 <li key={i} className="flex gap-3.5">
                   <span className="d flex h-8 w-8 flex-none items-center justify-center rounded-full bg-ink text-[15px] font-extrabold text-accent">{i + 1}</span>
-                  <p className="m-0 min-w-0 flex-1 pt-1 text-[17px] leading-[1.5]">{convertText(s, measures)}</p>
+                  <p className="m-0 min-w-0 flex-1 pt-1 text-[17px] leading-[1.5]">{showStep(s, measures)}</p>
                 </li>
               ))}
             </ol>
@@ -298,19 +315,16 @@ function IngredientRow({ item, label, busy, onAdd, onMatch, first }: { item: Ing
   const { status, ingredient, product } = item;
   const ok = status === "have" || status === "staple";
   const buy = status === "missing" || status === "low" || status === "optional";
+  // Only what you have, or have run out of, needs saying.
+  const said = status === "optional" ? null : [product && status !== "staple" ? product.name : null, item.detail ?? (product ? "None left" : null)].filter(Boolean).join(" · ");
   return (
-    <div className={`flex min-h-[58px] items-center gap-3 px-4 py-2 ${first ? "" : "border-t border-divider"}`}>
+    <div className={`flex min-h-[54px] items-center gap-3 px-4 py-2 ${first ? "" : "border-t border-divider"}`}>
       <span aria-hidden className={`flex h-6 w-6 flex-none items-center justify-center rounded-full ${ok ? "bg-primary text-white" : status === "low" ? "bg-warn-tint text-warn-ink" : "border-2 border-[#CBD5CC]"}`}>
         {ok ? <Check size={14} strokeWidth={3.2} /> : status === "low" ? <span className="text-sm font-extrabold">!</span> : null}
       </span>
-      <button type="button" onClick={onMatch} aria-label={`${label}. Change what this matches`} className="flex min-w-0 flex-1 flex-col text-left">
+      <button type="button" onClick={onMatch} aria-label={`${label}. ${said || (ok ? "" : "Not in your kitchen")}. Change what this matches`} className="flex min-w-0 flex-1 flex-col text-left">
         <span className="text-[16px] font-semibold leading-snug">{label}</span>
-        <span className={`text-[13px] ${status === "low" ? "font-semibold text-warn-ink" : "text-muted"}`}>
-          {product && status !== "staple" ? product.name : null}
-          {product && status !== "staple" && item.detail ? " · " : null}
-          {item.detail ?? (product ? "" : "Not in your kitchen")}
-          {!item.detail && product ? " · None left" : null}
-        </span>
+        {said && <span className={`text-[13px] ${status === "low" ? "font-semibold text-warn-ink" : "text-muted"}`}>{said}</span>}
       </button>
       {buy &&
         (item.onList ? (

@@ -104,6 +104,12 @@ export async function setRecipePhoto(id: string, image_url: string) {
   if (error) throw error;
 }
 
+/** Swaps only the ingredients, for the same reason. */
+export async function setRecipeIngredients(id: string, ingredients: Recipe["ingredients"]) {
+  const { error } = await supabase.from("recipes").update({ ingredients }).eq("id", id);
+  if (error) throw error;
+}
+
 /** Deletes a recipe; the returned function puts it back, cookbooks and planned meals included. */
 export async function deleteRecipe(recipe: Recipe, cookbookIds: string[], meals: PlannedMeal[]): Promise<() => Promise<void>> {
   const { error } = await supabase.from("recipes").delete().eq("id", recipe.id);

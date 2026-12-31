@@ -10,6 +10,7 @@ import { useHowIShop } from "@/lib/useHowIShop";
 import { type KrogerPick, krogerKey, useKrogerPicks } from "@/lib/krogerPicks";
 import { type KrogerStore, findStoresBy, findStoresHere, locationAllowed, storeLabel } from "@/lib/nearestStore";
 import type { ShoppingListItem } from "@/lib/types";
+import { showFractions } from "@/lib/ingredients";
 import { showRow } from "@/lib/shopName";
 import { unitPrice } from "@/lib/unitPrice";
 import { useMeasures } from "@/lib/useMeasures";
@@ -374,7 +375,7 @@ function KrogerSend() {
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="text-[15px] font-bold leading-tight">{l.item_name}</span>
                       <span className="text-xs text-muted">
-                        {[l.quantity_text, kept.sent.includes(l.id) ? "Already in your cart" : null].filter(Boolean).join(" · ")}
+                        {[l.quantity_text && showFractions(l.quantity_text), kept.sent.includes(l.id) ? "Already in your cart" : null].filter(Boolean).join(" · ")}
                       </span>
                     </span>
                     {pick && s.on && (
@@ -583,7 +584,7 @@ function WalkSheet({ at, total, onMove, onClose, ...p }: PickProps & { at: numbe
           {at + 1} of {total}
         </p>
       </div>
-      {p.item.quantity_text && <p className="m-0 mb-3 text-sm text-muted">On your list: {p.item.quantity_text}</p>}
+      {p.item.quantity_text && <p className="m-0 mb-3 text-sm text-muted">On your list: {showFractions(p.item.quantity_text)}</p>}
       <Products {...p} searchOpen={searching === p.item.id} onPicked={() => onMove(1)} />
     </Sheet>
   );

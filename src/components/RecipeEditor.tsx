@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Camera, ClipboardPaste, ExternalLink, ListPlus, Plus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Camera, ClipboardPaste, ExternalLink, Plus, X } from "lucide-react";
 import { type Ingredient, looksRunTogether, parseIngredientLine, splitRows } from "@/lib/ingredients";
 import type { RecipeInput } from "@/lib/extras";
 import { FullScreen, centerOnFocus } from "./ui";
@@ -10,7 +10,7 @@ import { useKitchen } from "@/lib/KitchenProvider";
 import { findPhoto, isOurs, keepOwnCopy, pastedPhoto, savePhoto } from "@/lib/recipePhoto";
 import { isInstagram } from "@/lib/recipeImport";
 import PhotoCropper from "./PhotoCropper";
-import { CookbookPicker, RecipePhoto, TagPicker } from "./recipes";
+import { CookbookPicker, RanTogether, RecipePhoto, TagPicker } from "./recipes";
 
 export interface EditorDraft {
   recipe: RecipeInput;
@@ -282,13 +282,7 @@ export default function RecipeEditor({
         <section className="flex flex-col gap-2">
           <h2 className="lbl m-0">Ingredients · one per line</h2>
           {lines.some((l) => looksRunTogether(l.text)) && (
-            <div role="status" className="flex flex-col gap-3 rounded-2xl bg-warn-tint p-4 text-warn-ink">
-              <p className="m-0 text-sm font-semibold leading-snug">Some ingredients ran together. Splooshly can put each one on its own line.</p>
-              <button type="button" onClick={() => setLines((p) => splitRows(p, (text, group) => ({ id: nextId++, text, group, from: [] })))} className="btn-primary h-12 gap-2 rounded-[14px] text-[15px]">
-                <ListPlus size={19} aria-hidden />
-                Split them up
-              </button>
-            </div>
+            <RanTogether onSplit={() => setLines((p) => splitRows(p, (text, group) => ({ id: nextId++, text, group, from: [] })))} />
           )}
           {lines.map((l, i) => (
             <div key={l.id} className="flex flex-col gap-2">
@@ -297,7 +291,7 @@ export default function RecipeEditor({
                 <textarea
                   aria-label={`Ingredient ${i + 1}`}
                   rows={rows(l.text, 34)}
-                  className={area}
+                  className={`${area} fractions`}
                   value={l.text}
                   placeholder="1 lb chicken breast"
                   onChange={(e) => {
@@ -323,7 +317,7 @@ export default function RecipeEditor({
           {steps.map((s, i) => (
             <div key={s.id} className="flex items-start gap-2">
               <span className="d mt-3 w-5 flex-none text-center text-base font-extrabold text-primary">{i + 1}</span>
-              <textarea aria-label={`Step ${i + 1}`} rows={Math.max(2, rows(s.text, 32))} className={area} value={s.text} placeholder="What to do" onChange={(e) => setSteps((p) => p.map((x) => (x.id === s.id ? { ...x, text: e.target.value } : x)))} />
+              <textarea aria-label={`Step ${i + 1}`} rows={Math.max(2, rows(s.text, 32))} className={`${area} fractions`} value={s.text} placeholder="What to do" onChange={(e) => setSteps((p) => p.map((x) => (x.id === s.id ? { ...x, text: e.target.value } : x)))} />
               <span className="flex flex-none flex-col">
                 <button type="button" aria-label={`Remove step ${i + 1}`} onClick={() => setSteps((p) => p.filter((x) => x.id !== s.id))} className="flex h-10 w-9 items-center justify-center text-muted">
                   <X size={18} aria-hidden />
