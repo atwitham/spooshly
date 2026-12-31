@@ -24,6 +24,7 @@ export interface Recipe {
   pinned?: boolean;
   rating?: number | null;
   tags?: string[];
+  credit?: string | null;
   added_by: string | null;
   created_at: string;
   updated_at: string;

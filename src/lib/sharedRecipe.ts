@@ -187,6 +187,49 @@ const looseHeading = (l: string) => {
   return w !== l.replace(/:$/, "").trim() && ((ING.test(w) && w.length < 45) || STEPS.test(w));
 };
 
+/** Who posted it, from the line with their name and the Follow button. Only used to credit them, so no guess is better than a wrong one. */
+export function creatorIn(screens: string[]): string | null {
+  for (const s of screens) {
+    const lines = s.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 14);
+    for (let i = 0; i < lines.length; i++) {
+      const at = lines[i].match(/^(.*?)\s*[·•.\-]?\s*\bfollow(?:ing)?$/i);
+      if (!at) continue;
+      const name = at[1].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}.!)]+$/gu, "").trim();
+      if (name.length >= 2 && name.length <= 60 && !CHROME.test(name)) return name;
+    }
+  }
+  return null;
+}
+
+/** The dish, as well as one screenshot can say: the first words of the caption. */
+export function dishIn(text: string): string {
+  return words(text.split("\n").find((l) => words(l).length > 3) ?? "").split(" ").slice(0, 8).join(" ");
+}
+
+/** A plain web search for the creator's own page. The person opens it and picks; nothing is read from the results. */
+export const searchFor = (dish: string, creator: string | null) => `https://www.google.com/search?q=${encodeURIComponent([creator, dish, "recipe"].filter(Boolean).join(" "))}`;
+
+const PARTS = "splooshly-shared-parts";
+/** A long caption can be shared in two goes. Earlier parts of the same post wait on this phone for ten minutes. */
+export function addPart(link: string, text: string): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(PARTS) ?? "null") as { link?: string; texts?: string[]; at?: number } | null;
+    const before = v && v.link === link && Array.isArray(v.texts) && Date.now() - Number(v.at) < 10 * 60_000 ? v.texts.slice(-5) : [];
+    const texts = before.includes(text) ? before : [...before, text];
+    localStorage.setItem(PARTS, JSON.stringify({ link, texts, at: Date.now() }));
+    return texts;
+  } catch {
+    return [text];
+  }
+}
+export function dropParts() {
+  try {
+    localStorage.removeItem(PARTS);
+  } catch {
+    /* nothing kept */
+  }
+}
+
 const size = (r: ImportedRecipe | null) => (r ? r.ingredients.length + r.steps.length : 0);
 
 /** A recipe from a caption or note, however it's laid out. */

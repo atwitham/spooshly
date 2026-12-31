@@ -68,6 +68,7 @@ export default function RecipeEditor({
   const { planReady } = useKitchen().extras;
   const { householdId } = useAuth();
   const [link, setLink] = useState(r0.source_url ?? "");
+  const [credit, setCredit] = useState(r0.credit ?? "");
   const [photo, setPhoto] = useState(r0.image_url);
   const [picked, setPicked] = useState<Blob | null>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -156,7 +157,7 @@ export default function RecipeEditor({
       let image_url = askForPhoto && unseen && !picked ? null : photo;
       if (householdId && (picked || image_url)) image_url = picked ? await savePhoto(picked, householdId) : await keepOwnCopy(image_url, householdId);
       await onSave({
-        recipe: { ...r0, image_url, title: name, servings: servings.trim() || null, total_minutes: Number(minutes) > 0 ? Math.round(Number(minutes)) : null, ingredients, steps: steps.map((s) => s.text.trim()).filter(Boolean), notes, source_url: source, tags },
+        recipe: { ...r0, image_url, title: name, servings: servings.trim() || null, total_minutes: Number(minutes) > 0 ? Math.round(Number(minutes)) : null, ingredients, steps: steps.map((s) => s.text.trim()).filter(Boolean), notes, source_url: source, credit: credit.trim() || null, tags },
         cookbookIds: books,
       });
     } catch (e) {
@@ -256,6 +257,10 @@ export default function RecipeEditor({
         <label className="flex flex-col gap-1.5">
           <span className="lbl">Recipe name</span>
           <input className="fld" value={name} onChange={(e) => setName(e.target.value)} onFocus={centerOnFocus} placeholder="Sheet-pan chicken" />
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className="lbl">Recipe by</span>
+          <input className="fld" value={credit} onChange={(e) => setCredit(e.target.value)} onFocus={centerOnFocus} placeholder="Who made it" />
         </label>
         <div className="grid grid-cols-2 gap-2.5">
           <label className="flex flex-col gap-1.5">

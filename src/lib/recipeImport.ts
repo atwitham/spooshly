@@ -8,6 +8,8 @@ import { parseIngredientList, type Ingredient } from "./ingredients";
 export interface ImportedRecipe {
   title: string;
   source_url: string | null;
+  /** The person or page that made it, for credit. */
+  credit?: string | null;
   image_url: string | null;
   /** Every picture on the page worth trying, best first. */
   images?: string[];

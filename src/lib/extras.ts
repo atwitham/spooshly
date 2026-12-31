@@ -72,6 +72,8 @@ const row = (r: RecipeInput, withTags: boolean) => ({
   ...(withTags ? { tags: r.tags ?? [] } : {}),
   title: r.title.trim() || "Untitled recipe",
   source_url: r.source_url,
+  // PROTOTYPE: needs a "credit" column before any release.
+  ...(r.credit?.trim() ? { credit: r.credit.trim() } : {}),
   image_url: r.image_url,
   servings: r.servings?.trim() || null,
   total_minutes: r.total_minutes,

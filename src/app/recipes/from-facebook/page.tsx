@@ -29,7 +29,7 @@ export default function FromFacebookPage() {
   const setup: React.ReactNode[] = [
     <>Open Apple’s {b("Shortcuts")} app, tap {b("+")} and name it {b("Send to Splooshly")}.</>,
     <>Tap the info button, turn on {b("Show in Share Sheet")}, then tap {b("Done")}. At the top, set it to receive {b("URLs")} only.</>,
-    <>Add {b("Get Latest Screenshots")}. Leave it at 1.</>,
+    <>Add {b("Take Screenshot")}.</>,
     <>Add {b("Extract Text from Image")}. It picks up the screenshot by itself.</>,
     <>Add {b("URL Encode")}. It picks up the text by itself.</>,
     <>
@@ -37,7 +37,7 @@ export default function FromFacebookPage() {
     </>,
   ];
   const use: React.ReactNode[] = [
-    <>In Facebook, open the full caption and take a screenshot.</>,
+    <>In Facebook, tap {b("See more")} so the full caption shows.</>,
     <>Tap {b("Share")}, then {b("More")}, then {b("Send to Splooshly")}.</>,
     <>Check the recipe and save it.</>,
   ];
@@ -82,7 +82,7 @@ export default function FromFacebookPage() {
           </div>
         </section>
         <p className="m-0 text-[13px] leading-snug text-muted">
-          Your iPhone reads the screenshot itself. Nothing is sent to Splooshly until you save. It opens in your browser, so sign in there the first time.
+          Your iPhone takes the picture and reads it itself. Nothing is sent to Splooshly until you save. It opens in your browser, so sign in there the first time.
         </p>
       </div>
     </FullScreen>

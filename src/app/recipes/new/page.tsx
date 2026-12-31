@@ -9,7 +9,7 @@ import { useKitchen } from "@/lib/KitchenProvider";
 import { api } from "@/lib/api";
 import { createRecipe, type RecipeInput } from "@/lib/extras";
 import type { ImportedRecipe } from "@/lib/recipeImport";
-import { captionFromScreens, isFacebook, parseShared, recipeFromCaptionText, recipeSiteIn, takeShared } from "@/lib/sharedRecipe";
+import { addPart, captionFromScreens, creatorIn, dishIn, dropParts, isFacebook, searchFor, parseShared, recipeFromCaptionText, recipeSiteIn, takeShared } from "@/lib/sharedRecipe";
 import { sameTitle, savedFrom } from "@/lib/links";
 import type { Recipe } from "@/lib/recipes";
 import { FullScreen, Spinner } from "@/components/ui";
@@ -51,7 +51,10 @@ function NewRecipe() {
     // So going back or refreshing doesn't bring it in twice.
     window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
     if (shared.link) setUrl(shared.link);
-    if (shared.text) return void fromScreens([shared.text], shared.link, "I couldn’t find a recipe in your latest screenshot. Choose the right one below, or paste the caption.");
+    // A recipe site sent with the same button: its page has the whole recipe, so the picture isn't needed.
+    if (shared.link && !isFacebook(shared.link)) return void importLink(false, shared.link);
+    setFromShare(true);
+    if (shared.text) return void fromScreens(addPart(shared.link, shared.text), shared.link, "");
     importLink(false, shared.link);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
@@ -59,18 +62,24 @@ function NewRecipe() {
   /** What's been read so far, for a caption that takes several screenshots. */
   const heard = useRef<string[]>([]);
   /** Ingredients but no steps: the caption probably goes on below the screenshot. */
+  const [fromShare, setFromShare] = useState(false);
+  /** The post opened fine but holds no recipe: offer to look for the creator's own page. */
+  const [lookFor, setLookFor] = useState<{ dish: string; creator: string | null } | null>(null);
   const [half, setHalf] = useState<{ recipe: ImportedRecipe; link: string } | null>(null);
 
   /** Makes a recipe out of the words in screenshots, or says what to do next. */
   async function fromScreens(texts: string[], link: string, none: string) {
     const words = captionFromScreens([...heard.current, ...texts]);
-    const r = recipeFromCaptionText(words);
+    const found = recipeFromCaptionText(words);
+    const creator = creatorIn([...heard.current, ...texts]);
+    const r = found && { ...found, credit: creator };
     setHalf(null);
+    setLookFor(null);
     setNeedsWords(true);
     setShowText(true);
     if (r && r.ingredients.length >= 2) {
       heard.current = [...heard.current, ...texts];
-      if (r.steps.length) return fromWords(r, link);
+      if (r.steps.length) return dropParts(), fromWords(r, link);
       setErr(null);
       return setHalf({ recipe: r, link });
     }
@@ -80,8 +89,9 @@ function NewRecipe() {
       setBusy(true);
       const page = await api<{ recipe: ImportedRecipe }>("/api/recipe", { body: { url: site } });
       setBusy(false);
-      if (page.ok) return check({ ...page.data.recipe, notes: null });
+      if (page.ok) return check({ ...page.data.recipe, credit: creator, notes: null });
     }
+    if (!none) return dropParts(), setLookFor({ dish: dishIn(words), creator });
     setErr(none);
   }
 
@@ -240,16 +250,38 @@ function NewRecipe() {
               </div>
             )}
 
+            {lookFor && (
+              <div role="status" className="card flex flex-col gap-3 p-[18px]">
+                <h2 className="d m-0 text-lg font-extrabold">No recipe on that screen</h2>
+                <p className="m-0 text-[13px] leading-snug text-muted">If the caption was cut short, tap See more in Facebook and send it again. If it has no recipe, {lookFor.creator ?? "the creator"} may have it on their own site. Send that page here the same way.</p>
+                <a href={url} className="btn-primary h-[52px] rounded-2xl text-base font-bold">
+                  Back to the post
+                </a>
+                <a href={searchFor(lookFor.dish, lookFor.creator)} className="btn-ghost h-[52px] rounded-2xl text-base font-bold">
+                  Search for the full recipe
+                </a>
+                <button type="button" onClick={() => setLookFor(null)} className="h-11 text-[15px] font-bold text-primary">
+                  Add it another way
+                </button>
+              </div>
+            )}
+
             {half && reading === null && (
               <div role="status" className="card flex flex-col gap-3 p-[18px]">
                 <h2 className="d m-0 text-lg font-extrabold">
                   Found {half.recipe.ingredients.length} ingredients, but no steps
                 </h2>
-                <p className="m-0 text-[13px] leading-snug text-muted">If the caption goes on, scroll down, take another screenshot and add it here.</p>
-                <button type="button" onClick={() => screens.current?.click()} className="btn-primary h-[52px] gap-2 rounded-2xl text-base font-bold">
-                  <Images size={20} aria-hidden />
-                  Add the next screenshot
-                </button>
+                <p className="m-0 text-[13px] leading-snug text-muted">{fromShare ? "If the caption goes on, scroll down in Facebook and tap Send to Splooshly again. The rest joins this recipe." : "If the caption goes on, scroll down, take another screenshot and add it here."}</p>
+                {fromShare ? (
+                  <a href={half.link} className="btn-primary h-[52px] rounded-2xl text-base font-bold">
+                    Back to the post
+                  </a>
+                ) : (
+                  <button type="button" onClick={() => screens.current?.click()} className="btn-primary h-[52px] gap-2 rounded-2xl text-base font-bold">
+                    <Images size={20} aria-hidden />
+                    Add the next screenshot
+                  </button>
+                )}
                 <button type="button" onClick={() => (setHalf(null), fromWords(half.recipe, half.link))} className="btn-ghost h-[52px] rounded-2xl text-base font-bold">
                   Carry on without steps
                 </button>
@@ -264,7 +296,7 @@ function NewRecipe() {
                 </span>
                 <span className="text-[13px] leading-snug text-muted">This happens on your phone. The first time takes a little longer.</span>
               </div>
-            ) : half || (saved && needsWords) ? null : showText ? (
+            ) : half || lookFor || (saved && needsWords) ? null : showText ? (
               <div className="card flex flex-col gap-3 p-[18px]">
                 {needsWords && (
                   <div className="flex flex-col gap-1">

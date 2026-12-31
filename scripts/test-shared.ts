@@ -1,7 +1,7 @@
 /** Recipes sent from Facebook's share button, read from made-up screenshots. Run: npm test */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { captionFromScreens, isFacebook, parseShared, recipeFromCaptionText, recipeSiteIn } from "../src/lib/sharedRecipe";
+import { captionFromScreens, creatorIn, dishIn, isFacebook, parseShared, recipeFromCaptionText, recipeSiteIn, searchFor } from "../src/lib/sharedRecipe";
 import { linkKey } from "../src/lib/links";
 
 const LINK = "https://www.facebook.com/share/r/abc123/?mibextid=xyz";
@@ -109,4 +109,17 @@ test("slips the photo reader makes are put right, real words are left alone", ()
   const r = read("Slip Test Stew\nINGREDIENTS\n1.5 Ibs beef\n2 tbsp olive oll\nl cup broth\nI large onion\n1 Ib carrots\nDIRECTIONS\n1. Cook it all.\n2. Roll up and serve.\n#stew #dinner")!;
   assert.deepEqual(ings(r), ["1.5 lbs beef", "2 tbsp olive oil", "1 cup broth", "1 large onion", "1 lb carrots"]);
   assert.deepEqual(r.steps, ["Cook it all.", "Roll up and serve."]);
+});
+
+test("the creator is credited by the name beside Follow, and nobody is guessed", () => {
+  assert.equal(creatorIn([REEL]), "Made Up Kitchen");
+  assert.equal(creatorIn(["9:41\nChef Test Example • Following\nSoup"]), "Chef Test Example");
+  assert.equal(creatorIn(["9:41\nReels\nFollow\nSoup\nIngredients"]), null);
+  assert.equal(creatorIn(["Soup\nIngredients\n1 cup water"]), null);
+});
+
+test("a post with no recipe becomes a plain search a person opens", () => {
+  const w = captionFromScreens(["9:41\nMade Up Kitchen · Follow\nCrispy Lemon Test Potatoes 🍋\nComment RECIPE and I will send it to you!\nSee less"]);
+  assert.equal(recipeFromCaptionText(w), null);
+  assert.equal(decodeURIComponent(searchFor(dishIn(w), "Made Up Kitchen").split("q=")[1]), "Made Up Kitchen Crispy Lemon Test Potatoes recipe");
 });

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { CalendarPlus, Check, ChefHat, Clock, ExternalLink, Pencil, Pin, Plus, ShoppingCart, Tag, Trash2, Users } from "lucide-react";
+import { isFacebook } from "@/lib/sharedRecipe";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { deleteRecipe, forgetMatch, markRecipe, saveMatches, setRecipeCookbooks } from "@/lib/extras";
 import { type Measures, convertText, readYield, showIngredient, stepsNameAmounts, yieldLabel } from "@/lib/measures";
@@ -147,7 +148,7 @@ export default function RecipePage() {
           {planReady && <Rating recipe={{ rating, tags }} onRate={mark} />}
           {isWebLink(recipe.source_url) && (
             <a href={recipe.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[32px] items-center gap-1.5 self-start text-sm font-bold text-primary">
-              Original recipe on {host(recipe.source_url)}
+              {recipe.credit ? `By ${recipe.credit} on ${isFacebook(recipe.source_url) ? "Facebook" : host(recipe.source_url)}` : `Original recipe on ${host(recipe.source_url)}`}
               <ExternalLink size={15} aria-hidden />
             </a>
           )}
