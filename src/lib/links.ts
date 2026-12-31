@@ -2,7 +2,7 @@
 import type { Recipe } from "./recipes";
 
 /** Added by apps when a link is shared; the page is the same without them. */
-const TRACKING = /^(?:utm_.*|fbclid|gclid|igshid|igsh|mc_[a-z]+|epik|smid|ref|ref_src|source|share|si|_t|_r|srsltid)$/i;
+const TRACKING = /^(?:utm_.*|fbclid|gclid|igshid|igsh|mc_[a-z]+|epik|smid|ref|ref_src|source|share|si|_t|_r|srsltid|mibextid|rdid|share_url)$/i;
 
 /** One name for a page, however its link was copied. Null for a site's front page or no link at all. */
 export function linkKey(link: string | null | undefined): string | null {

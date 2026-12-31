@@ -1,10 +1,10 @@
 /**
- * Reads the text in a receipt photo on the phone itself (Tesseract, free and
+ * Reads the text in a receipt photo or a screenshot on the phone itself (Tesseract, free and
  * open source). The photo is never uploaded. The reader's files come from
  * Splooshly's own site (public/ocr, filled in by scripts/copy-ocr.mjs) and
  * are about 7 MB the first time.
  */
-import { flattenLight, targetSize, toGray } from "./imagePrep";
+import { darkOnLight, flattenLight, targetSize, toGray } from "./imagePrep";
 
 async function prepare(file: Blob): Promise<HTMLCanvasElement> {
   const url = URL.createObjectURL(file);
@@ -21,7 +21,7 @@ async function prepare(file: Blob): Promise<HTMLCanvasElement> {
     g.imageSmoothingQuality = "high";
     g.drawImage(img, 0, 0, w, h);
     const data = g.getImageData(0, 0, w, h);
-    const flat = flattenLight(toGray(data.data, w * h), w, h);
+    const flat = flattenLight(darkOnLight(toGray(data.data, w * h)), w, h);
     for (let i = 0, j = 0; i < flat.length; i++, j += 4) {
       data.data[j] = data.data[j + 1] = data.data[j + 2] = flat[i];
       data.data[j + 3] = 255;
@@ -35,6 +35,12 @@ async function prepare(file: Blob): Promise<HTMLCanvasElement> {
 
 /** Reads one or more photos of the same receipt, top to bottom. */
 export async function readReceiptPhotos(files: Blob[], onProgress: (fraction: number) => void): Promise<{ text: string; clear: boolean }> {
+  const r = await readPhotos(files, onProgress);
+  return { text: r.texts.join("\n"), clear: r.clear };
+}
+
+/** Reads photos or screenshots in order, keeping each one's words apart. */
+export async function readPhotos(files: Blob[], onProgress: (fraction: number) => void): Promise<{ texts: string[]; clear: boolean }> {
   const { createWorker, OEM, PSM } = await import("tesseract.js");
   let done = 0;
   const worker = await createWorker("eng", OEM.LSTM_ONLY, {
@@ -58,7 +64,7 @@ export async function readReceiptPhotos(files: Blob[], onProgress: (fraction: nu
       onProgress(++done / files.length);
     }
     // Sharp photos score 80+; under 65 the text is mostly guesses.
-    return { text: out.join("\n"), clear: confidence / files.length >= 65 };
+    return { texts: out, clear: confidence / files.length >= 65 };
   } finally {
     await worker.terminate();
   }

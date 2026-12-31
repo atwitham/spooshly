@@ -44,3 +44,11 @@ export function targetSize(w: number, h: number) {
   scale = Math.min(scale, Math.sqrt(9_000_000 / (w * h)));
   return { w: Math.max(1, Math.round(w * scale)), h: Math.max(1, Math.round(h * scale)) };
 }
+
+/** Screenshots are often light words on a dark screen; the reader wants dark on light. Changes the array it's given. */
+export function darkOnLight(gray: Uint8ClampedArray): Uint8ClampedArray {
+  let sum = 0;
+  for (let i = 0; i < gray.length; i++) sum += gray[i];
+  if (gray.length && sum / gray.length < 110) for (let i = 0; i < gray.length; i++) gray[i] = 255 - gray[i];
+  return gray;
+}
