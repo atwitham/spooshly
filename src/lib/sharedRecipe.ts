@@ -72,6 +72,10 @@ const STEPS = /^(?:the )?(?:instructions?|directions?|method|steps?|preparation|
 /** Other ways captions head the list, and the steps. */
 const NEED = String.raw`(?:(?:here['’]?s |all |everything )?(?:what )?you(?:['’]?ll| will)? need|(?:shopping|grocery|ingredients?) list|(?:here['’]?s )?what['’]?s in it|what (?:i|we) used|what goes in(?: it)?)`;
 const MAKE = String.raw`(?:(?:here['’]?s )?how (?:to|i|we) make(?: it| them| this)?|to make(?: it| them| this)?|here['’]?s how(?: to do it)?|how to|what to do|how it['’]?s (?:made|done)|cooking steps|let['’]?s (?:cook|make it))`;
+const ING_SAID = String.raw`(?:the )?ingredients?(?:\s+(?:list|needed|(?:that )?you(?:['’]?ll| will)? need))?`;
+/** Inside a line it has to be the plural, and not "Two Ingredient Bagels" or "5 Ingredients Chili". */
+const ING_HERE = String.raw`(?<!\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|few)[\s-])(?:the )?(?:ingredients|ingredient(?= list\b))(?:\s+(?:list|needed|(?:that )?you(?:['’]?ll| will)? need))?`;
+const ING_LINE = new RegExp(`^${ING_SAID}$`, "i");
 const NEED_LINE = new RegExp(`^${NEED}$`, "i");
 const MAKE_LINE = new RegExp(`^${MAKE}$`, "i");
 
@@ -241,15 +245,49 @@ function withoutExtras(text: string): string[] {
   return HANDLE.test(first) || PAGE_NAME.test(page) || (MAYBE_PAGE.test(page) && dishLike(next)) ? lines.slice(1) : lines;
 }
 
+/** What people put in front of each thing in a list: ticks, dots, dashes, arrows, any emoji. */
+const MARK = String.raw`(?:\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}\p{Emoji_Modifier}]*|[•·●○◦‣▪▫■□▢☐☑✓✔❖◆◇→➜➤►▸▶»›>~+*–—-]\uFE0F?)`;
+const MARKS_FIRST = new RegExp(`^(?:${MARK}\\s*)+(?=\\S)`, "u");
+/** "A Few Good Meatballs" is a name, "a few basil leaves" isn't. */
+const A_TITLE = /^An? \p{Lu}\p{Ll}+ \p{Lu}/u;
+/** "1. 1 lb pasta": the first number counts the lines. */
+const COUNTED_LINE = /^\d{1,2}(?:\.\s+|\)\s*)(?=(?:\d|[¼½¾⅓⅔⅛]|an? (?:pinch|dash|handful|cup|few)\b))/i;
+
+/** One line for each thing in a list that lost its line breaks but kept its marks. */
+function atMarks(list: string, lead: string): string[] {
+  // "1. 1 lb pasta 2. 2 tbsp oil"
+  if (COUNTED_LINE.test(list)) {
+    const out: string[] = [];
+    let rest = list.replace(COUNTED_LINE, "");
+    for (let n = 2; ; n++) {
+      const at = rest.search(new RegExp(`\\s${n}[.)]\\s*(?=[\\d¼½¾⅓⅔⅛\\p{L}])`, "u"));
+      if (at < 0) break;
+      out.push(rest.slice(0, at));
+      rest = rest.slice(at).replace(/^\s\d{1,2}[.)]\s*/, "");
+    }
+    if (out.length) return [...out, rest].map((x) => x.trim()).filter(Boolean);
+  }
+  // A dash or a star is a mark only when the list starts with one: "olive oil - 2 tbsp" isn't a list.
+  const mark = lead.match(new RegExp(`(${MARK})\\s*$`, "u"))?.[1];
+  if (!mark) return [list];
+  const plain = mark.replace(/\uFE0F/g, "");
+  const emoji = /\p{Extended_Pictographic}/u.test(plain);
+  const parts = list.split(new RegExp(`\\s+${emoji ? MARK : `${plain.replace(/[+*]/g, "\\$&")}\\uFE0F?`}\\s*(?=[\\d¼½¾⅓⅔⅛\\p{L}])`, "u"));
+  return parts.map((x) => x.trim()).filter(Boolean);
+}
+
 const AMOUNT_NEXT = String.raw`(?=[\d¼½¾⅓⅔⅛]|[Ff]or (?:the|your)\b|\p{Lu}[\p{L} ]{2,30}:)`;
-const ING_INSIDE = new RegExp(String.raw`(?:^|[^\p{L}])ingredients?\b[^\p{L}\p{N}¼½¾⅓⅔⅛]{0,10}\s*` + AMOUNT_NEXT, "iu");
+const ING_INSIDE = new RegExp(String.raw`(?:^|[^\p{L}])${ING_HERE}(?![\p{L}'’])[^\p{L}\p{N}¼½¾⅓⅔⅛]{0,12}` + AMOUNT_NEXT, "iu");
 const STEPS_INSIDE = /(?:^|[^\p{L}])(?:(?:D(?:irections|IRECTIONS)|I(?:nstructions|NSTRUCTIONS)|M(?:ethod|ETHOD)|S(?:teps|TEPS)|P(?:reparation|REPARATION))\b|(?:directions|instructions|method|steps|preparation)(?=\s*:))[^\p{L}\p{N}]{0,10}\s*(?=\d{1,2}\s*[.):]|\p{Lu})/u;
 
 const NEED_INSIDE = new RegExp(String.raw`(?:^|[^\p{L}])${NEED}(?![\p{L}'’])[^\p{L}\p{N}¼½¾⅓⅔⅛]{1,12}` + AMOUNT_NEXT, "iu");
 /** "Ingredients: pasta, olive oil, salt": no amounts, so only a colon will do. */
-const BARE_LIST = new RegExp(String.raw`(?:^|[^\p{L}])(?:ingredients?|${NEED})\s*:[^\p{L}\p{N}]{0,10}(?=\p{L})`, "iu");
+const BARE_LIST = new RegExp(String.raw`(?:^|[^\p{L}])(?:${ING_HERE}|${NEED})\s*:[^\p{L}\p{N}]{0,10}(?=\p{L})`, "iu");
 const MAKE_INSIDE = new RegExp(String.raw`(?:^|[^\p{L}])${MAKE}\s*:[^\p{L}\p{N}]{0,10}\s*(?=\d{1,2}\s*[.):]|\p{L})`, "iu");
-const SERVES_INSIDE = /\s[(|·•–-]?\s*((?:serves|makes|yields?)\s*:?\s*\d{1,3}(?:\s*(?:-|–|to)\s*\d{1,3})?(?:\s+(?:servings|people|portions))?)\)?(?=\s|$)/i;
+/** The same with no colon: "3 cloves garlic How to make it Boil the pasta." Only its capital, and the next one, tell it apart. */
+const makeSaid = (list: string) =>
+  Array.from(list.matchAll(new RegExp(String.raw`(?<=\s)${MAKE}(?![\p{L}'’])[^\p{L}\p{N}]{1,10}(?=(.))`, "giu"))).find((m) => /^\p{Lu}/u.test(m[0]) && /[\p{Lu}\d]/u.test(m[1]));
+const SERVES_INSIDE = /\s[(|·•–-]?\s*((?:serves|makes|yields?)\s*:?\s*\d{1,3}(?:\s*(?:-|–|to)\s*\d{1,3})?(?:\s+(?:servings|people|portions))?)\)?(?=[\s:]|$)/i;
 /** "Grandma's 3 Bean Chili", "20 Minute Stir Fry": a number in the dish's own name, by the capital after it. "2 Large" and "1 Tbsp" are amounts. */
 const NUMBER_IN_NAME = /^([^\d¼½¾⅓⅔⅛]{0,40}\d{1,2}[- ](?!(?:Large|Medium|Small|Whole|Extra|Cups?|Tbsps?|Tsps?|Tablespoons?|Teaspoons?|Lbs?|Pounds?|Oz|Ounces?|Cloves?|Cans?|Sticks?|Slices?|Packages?|Bags?|T|C|G|Kg|Ml)\b)\p{Lu}[^\d¼½¾⅓⅔⅛:.!?]{2,60}?)\s+(?=[\d¼½¾⅓⅔⅛][\d\s/¼½¾⅓⅔⅛.-]*\p{Ll})/u;
 
@@ -260,39 +298,53 @@ const ON_ITS_OWN = /^(?:(?:kosher|sea|table) )?salt\b|^(?:juice|zest|pinch|dash|
 /** Where the last ingredient runs straight into the steps. */
 const START_COOKING = /\s(?:Add|Bake|Beat|Blend|Boil|Bring|Brown|Chop|Coat|Combine|Cook|Cover|Cut|Dice|Drain|Drizzle|Dump|Fill|First|Fold|Fry|Grease|Grill|Heat|In a|Knead|Layer|Let|Line|Make|Marinate|Mash|Melt|Mix|Pat|Place|Pop|Pour|Preheat|Press|Put|Rinse|Roast|Roll|Rub|Saut[eé]|Sear|Season|Serve|Set|Simmer|Slice|Spray|Spread|Sprinkle|Start|Steam|Stir|Throw|Top|Toss|Whisk)\s+(?=[\p{Ll}\d(])/u;
 
+/** "Rice Pudding - 1 cup rice - 2 cups milk - 1 tsp salt": no heading, but the marks show where the list starts. */
+function marksInside(flat: string): RegExpMatchArray | null {
+  const m = flat.match(new RegExp(`(?<=^[^\\d¼½¾⅓⅔⅛]*\\p{L}[^\\d¼½¾⅓⅔⅛]*)\\s+(?:${MARK}\\s*(?=[\\d¼½¾⅓⅔⅛])|(?=1(?:\\.\\s+|\\)\\s*)[\\d¼½¾⅓⅔⅛]))`, "u"));
+  if (!m || /:/.test(flat.slice(0, m.index))) return null;
+  const parts = atMarks(flat.slice(m.index! + m[0].length), m[0]);
+  // "Olive oil - 2 tbsp Garlic - 4 cloves" has its amounts last, so the last one has no food.
+  const list = parts.slice(0, -1).filter((x) => AMOUNT.test(x));
+  const end = parts[parts.length - 1].match(/^[\d\s/.¼½¾⅓⅔⅛-]+\p{L}+\.?(?:\s+(.*))?$/u);
+  return list.length > 1 && list.length === parts.length - 1 && list.some((x) => parseIngredientLine(x)[0]?.unit) && !(end && !/^\p{Ll}{3,}/u.test(end[1] ?? "") && parseIngredientLine(`${parts[parts.length - 1]} x`)[0]?.unit) ? m : null;
+}
+
 /** Copying can lose every line break. This puts back the ones a caption can't do without: name, ingredients, steps. A caption it can't be sure of comes back as it was, so nothing is made up. */
 function withBreaks(line: string): string[] {
   if (line.length < 90) return [line];
-  const flat = line.replace(/(?:\s*#[\p{L}\p{N}_]+)+\s*$/u, "");
-  const ing = flat.match(ING_INSIDE) ?? flat.match(NEED_INSIDE) ?? flat.match(BARE_LIST);
+  let flat = line.replace(/(?:\s+follow (?:me|us|for)\b[^.!?]{0,60}[.!?]*)$/i, "").replace(/(?:\s*#[\p{L}\p{N}_]+)+\s*$/u, "");
+  // "Lemon Chicken Serves 4 2 lbs chicken", "Ingredients (serves 4): 2 lbs chicken"
+  const said = flat.slice(0, 120).match(SERVES_INSIDE);
+  const serves = said?.[1] ?? "";
+  if (said) flat = `${flat.slice(0, said.index)}${flat[said.index! + said[0].length] === ":" ? "" : " "}${flat.slice(said.index! + said[0].length)}`;
+  const ing = flat.match(ING_INSIDE) ?? flat.match(NEED_INSIDE) ?? flat.match(BARE_LIST) ?? marksInside(flat);
   let list = ing ? flat.slice(ing.index! + ing[0].length) : flat;
   let name = ing ? flat.slice(0, ing.index) : "";
   let steps = "";
-  const at = [list.match(STEPS_INSIDE), list.match(MAKE_INSIDE)].filter((m): m is RegExpMatchArray => !!m).sort((a, b) => a.index! - b.index!)[0];
+  const at = [list.match(STEPS_INSIDE), list.match(MAKE_INSIDE), makeSaid(list)].filter((m): m is NonNullable<typeof m> => !!m).sort((a, b) => a.index! - b.index!)[0];
   const one = list.search(/(?:^|\s)1\s*[.)]\s+(?=\p{L})/u);
   if (at) [list, steps] = [list.slice(0, at.index), list.slice(at.index! + at[0].length)];
   else if (one >= 0) [list, steps] = [list.slice(0, one), list.slice(one)];
-  // "Lemon Chicken Serves 4 2 lbs chicken"
-  let serves = "";
-  const said = ing ? name.match(SERVES_INSIDE) : list.slice(0, 90).match(SERVES_INSIDE);
-  if (said) {
-    serves = said[1];
-    if (ing) name = name.replace(said[0], " ");
-    else list = list.replace(said[0], " ");
-  }
   // Commas between things with no amounts: "pasta, olive oil, salt and pepper".
   const listed = list.replace(/[\s.,;]+$/, "").split(/[,;]\s+(?:and\s+)?|\s*(?:\p{Extended_Pictographic}|[•▪·✓✔☑])\uFE0F?\s*/u).filter(Boolean);
   const bare = !!ing && !AMOUNT.test(list) && listed.length > 2 && listed.every((x) => x.length <= 45 && !/[.!?:]/.test(x));
   const numbered = ing ? null : list.match(NUMBER_IN_NAME);
   if (numbered) list = list.slice(numbered[0].length);
-  let items = bare ? listed : splitRunTogether([list], true);
+  const marked = bare ? [] : atMarks(list, ing?.[0] ?? "");
+  let items = bare ? listed : marked.length > 1 ? marked.flatMap((x) => splitRunTogether([x], true)) : splitRunTogether([list], true);
   if (numbered && !items.every((x) => (parseIngredientLine(x)[0]?.name ?? "").length > 2 && !/^[\d\s/.¼½¾⅓⅔⅛-]+\p{L}+$/u.test(x.replace(/^\d+ (?=\p{L}{3,}$)/u, "")))) return [line];
   if (ing && !bare && !items.slice(0, 3).some((x) => AMOUNT.test(x))) return [line];
   if (!ing) {
     // No heading: the words before the first amount are the name.
     const lead = numbered ? [numbered[1]] : [];
-    while (!numbered && items.length > 1 && !AMOUNT.test(items[0]) && !SECTION.test(items[0]) && !(lead.length && ON_ITS_OWN.test(items[0]))) lead.push(items.shift()!);
+    while (!numbered && items.length > 1 && (!AMOUNT.test(items[0]) || (!lead.length && A_TITLE.test(items[0]))) && !SECTION.test(items[0]) && !(lead.length && ON_ITS_OWN.test(items[0]))) lead.push(items.shift()!);
     name = lead.join(" ");
+    // "One Pot Pasta 12 oz pasta": the first amount never belongs to the name.
+    const own = name.match(/^(.*?\p{L}.*?)\s+((?:\d|[¼½¾⅓⅔⅛]).*)$/u);
+    if (own && !numbered && /^\p{Ll}/u.test(own[2].replace(/^[\d\s/.¼½¾⅓⅔⅛-]+/, "")) && parseIngredientLine(own[2])[0]?.unit) {
+      name = own[1];
+      items.unshift(own[2]);
+    }
     // Any other heading before the first amount: no telling where the name stops.
     if (items.length < 3 || /:/.test(name) || new RegExp(`\\b(?:ingredients?|${NEED})\\b(?!\\s+\\p{Lu})`, "iu").test(name)) return [line];
   }
@@ -326,20 +378,35 @@ const size = (r: ImportedRecipe | null) => (r ? r.ingredients.length + r.steps.l
 
 /** A recipe from a caption or note, however it's laid out. */
 export function recipeFromCaptionText(copied: string): ImportedRecipe | null {
-  // "What you'll need:" and "How to make it:" on their own line are the headings they stand for.
-  const lines = withoutExtras(copied.replace(/\r\n?|[\u2028\u2029]/g, "\n")).map((l) => {
+  // Every way of heading the list or the steps becomes the plain one, and the marks in front of each line go.
+  let loose = false;
+  let part: "" | "ing" | "steps" = "";
+  const all = withoutExtras(copied.replace(/\r\n?|[\u2028\u2029]/g, "\n").replace(/(\d)\uFE0F?\u20E3\s*/g, "$1. "));
+  // One line with "1." may be a slip for "1.5 lbs"; a list goes on to 2.
+  const counted = [1, 2].every((n) => all.some((l) => COUNTED_LINE.test(l) && l.startsWith(String(n))));
+  const lines = all.map((l, i) => {
     const w = words(l);
-    return NEED_LINE.test(w) ? "Ingredients" : MAKE_LINE.test(w) ? "Instructions" : l;
+    const list = ING_LINE.test(w) || NEED_LINE.test(w);
+    if (list || STEPS.test(w) || MAKE_LINE.test(w)) {
+      part = list ? "ing" : "steps";
+      if (NEED_LINE.test(w) || !(ING.test(w) || STEPS.test(w)) || looseHeading(l)) loose = true;
+      return list ? "Ingredients" : "Instructions";
+    }
+    if (ING.test(w) && w.length < 45) part = "ing";
+    if (i === 0) return l;
+    // A photo reader turns a tick into almost any sign, so nothing but letters stands before an amount.
+    const text = l.replace(MARKS_FIRST, "").replace(/^[^\p{L}\p{N}¼½¾⅓⅔⅛(]+(?=[\d¼½¾⅓⅔⅛])/u, "");
+    return part !== "steps" && counted ? text.replace(COUNTED_LINE, "") : text;
   });
   const headed = lines.some((l) => ING.test(words(l)) && words(l).length < 45);
   const text = (headed ? lines : lines.flatMap(withBreaks)).join("\n");
   // "5 Ingredient Chili" starts with a number, but it's the name.
   const top = text.split("\n")[0];
-  const named = (r: ImportedRecipe | null) => (r && r.title !== top && /^\d{1,2}[- ]\p{Lu}/u.test(top) && NUMBER_IN_NAME.test(`${top} 1 a`) && !r.ingredients.some((i) => i.text === top) ? { ...r, title: top.slice(0, 120) } : r);
+  const named = (r: ImportedRecipe | null) => (r && r.title !== top && (A_TITLE.test(top) || (/^\d{1,2}[- ]\p{Lu}/u.test(top) && NUMBER_IN_NAME.test(`${top} 1 a`))) && !r.ingredients.some((i) => i.text === top) ? { ...r, title: top.slice(0, 120) } : r);
   const plain = named(recipeFromText(text));
   const tidy = named(recipeFromText(tidyCaption(text)));
   if (!plain || !tidy) return plain ?? tidy;
-  if (text.split("\n").some(looseHeading)) return tidy;
+  if (loose || text.split("\n").some(looseHeading)) return { ...tidy, servings: tidy.servings ?? plain.servings, total_minutes: tidy.total_minutes ?? plain.total_minutes };
   return plain.steps.length === 0 && size(tidy) > size(plain) ? tidy : plain;
 }
 

@@ -227,3 +227,42 @@ test("one line: every part's heading becomes a group", () => {
     assert.deepEqual(r.ingredients.map((i) => `${i.group}|${i.text}`), ["For the chicken|1 lb chicken", "For the chicken|1 tbsp oil", "For the chicken|1 tsp salt", "For the sauce|1 cup cream", "For the sauce|2 tbsp butter"]);
   }
 });
+
+test("every heading works with every list mark, on its own lines, in a screenshot and on one line", () => {
+  const heads = ["Ingredients", "INGREDIENTS", "The ingredients", "Ingredients list", "Ingredients needed", "What you need", "What you’ll need", "WHAT YOU NEED", "You'll need", "All you need", "Shopping list", "Grocery list", "Here's what's in it", "🛒 Ingredients 🛒"];
+  const marks = ["", "✅ ", "✅", "☑️ ", "✔️ ", "🔸 ", "▪️ ", "▪ ", "• ", "•", "- ", "– ", "* ", "· ", "● ", "▢ ", "☐ ", "👉 ", "➡️ ", "→ ", "🧄 ", "1. ", "1) ", "1️⃣ "];
+  const steps: [string, string][] = [["How to make it", "Boil the pasta. Stir in the rest."], ["Directions", "1. Boil the pasta. 2. Stir in the rest."], ["Here’s how", "1. Boil the pasta. 2. Stir in the rest."]];
+  const foods = ["1 lb pasta", "2 tbsp olive oil", "1/2 cup milk", "½ tsp salt", "3 cloves garlic"];
+  const same = (r: ReturnType<typeof read>, from: string) => {
+    assert.ok(r, from);
+    assert.equal(r.title, "Creamy Garlic Pasta", from);
+    assert.deepEqual(r.ingredients.map((i) => [i.text, i.qty, i.unit, i.group ?? null]), [[foods[0], 1, "lb", null], [foods[1], 2, "tbsp", null], [foods[2], 0.5, "cup", null], [foods[3], 0.5, "tsp", null], [foods[4], 3, "clove", null]], from);
+    assert.match(r.steps[0], /^Boil the pasta/, from);
+  };
+  for (const h of heads) for (const colon of ["", ":"]) for (const m of marks) for (const [s, how] of steps) {
+    const parts = ["Creamy Garlic Pasta", h + colon, ...foods.map((f, i) => m.replace("1", String(i + 1)) + f), s + colon];
+    const lines = [...parts, ...how.split(/(?<=[a-z]\.) /)].join("\n");
+    same(recipeFromCaptionText(lines), lines);
+    same(read(`9:41\nMade Up Page · Follow\n${lines}\nSee less\nLike Comment Share`), lines);
+    const flat = [...parts, how].join(" ");
+    same(recipeFromCaptionText(flat), flat);
+  }
+});
+
+test("a dish named with a number word keeps its first ingredient on one line", () => {
+  const rest = ["4 cups water", "1 jar sauce", "1 tsp salt"];
+  for (const [name, first] of [["One Pot Pasta", "12 oz pasta"], ["One Pan Chicken", "2 lbs chicken"], ["Three Cheese Ziti", "1 lb ziti"], ["Two Ingredient Bagels", "1 cup flour"], ["One Pot Beef Chili", "1 lb ground beef"], ["Six Layer Dip", "1 can beans"], ["one pot pasta", "12 oz pasta"], ["A Few Good Meatballs", "1 lb meat"]]) {
+    for (const h of [" ", " Ingredients: ", " Ingredients list: ", " What you need: "]) oneLine(`${name}${h}${[first, ...rest].join(" ")} ${END}`, name, [first, ...rest]);
+    assert.equal(recipeFromCaptionText(`${name} Ingredients list: ${[first, ...rest].join(" ")} ${END}`)!.ingredients[0].group ?? null, null);
+  }
+});
+
+test("marks show where a list starts when it has no heading, and slips aren't list numbers", () => {
+  for (const m of ["- ", "✅ ", "• "]) oneLine(`Rice Pudding ${["1 cup rice", "2 cups milk", "1/2 cup sugar", "1 tsp cinnamon"].map((x) => m + x).join(" ")} ${END}`, "Rice Pudding", ["1 cup rice", "2 cups milk", "1/2 cup sugar", "1 tsp cinnamon"]);
+  assert.equal(recipeFromCaptionText("The best night ever - 2 kids, 1 dog and a pizza - 3 hours of games - so much fun for everyone at home, we should do it again soon"), null);
+  assert.deepEqual(ings(recipeFromCaptionText("Dip\nIngredients\n1. 5 lbs beef\n2 cans beans\n- 1-2 cups corn\nDirections\nMix.")), ["1. 5 lbs beef", "2 cans beans", "1-2 cups corn"]);
+  const r = recipeFromCaptionText("Dip\nServes 6\nWhat you need:\n✅ 1.5 lbs beef\n✅ Salt\nFor the top:\n🧀 1 cup cheese\nHow to make it:\n👉 Mix.\n👉 Bake.")!;
+  assert.equal(r.servings, "6");
+  assert.deepEqual(r.ingredients.map((i) => `${i.group ?? ""}|${i.text}`), ["|1.5 lbs beef", "|Salt", "For the top|1 cup cheese"]);
+  assert.deepEqual(r.steps, ["Mix.", "Bake."]);
+});
