@@ -25,7 +25,7 @@ export default function CreditCard({
   onOpen: (v: boolean) => void;
 }) {
   const [pasteable, setPasteable] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ text: string; calm?: boolean } | null>(null);
   useEffect(() => setPasteable(canPaste()), []);
   const post = postSite(link);
 
@@ -38,7 +38,7 @@ export default function CreditCard({
       return setMsg(null);
     }
     onOpen(true);
-    setMsg(p.kind === "dismissed" ? "Nothing pasted. Tap the button again, or type the link." : "That isn’t a link. In the post, tap Share, then Copy link.");
+    setMsg(p.kind === "dismissed" ? { text: "Nothing pasted. Tap the button again, or type the link.", calm: true } : { text: "That isn’t a link. In the post, tap Share, then Copy link." });
   }
 
   const linked = (onMint: boolean) => (
@@ -71,7 +71,7 @@ export default function CreditCard({
           {(open || !pasteable) && (
             <label className="flex flex-col gap-1.5">
               <span className="text-[13px] font-bold text-[#2E4A3B]">Original link</span>
-              <input className="fld !text-[15px]" type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" value={link} onChange={(e) => (onOpen(true), onLink(e.target.value))} onFocus={centerOnFocus} placeholder="https:// (optional)" />
+              <input className="fld !text-[15px]" type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" value={link} onChange={(e) => (onOpen(true), setMsg(null), onLink(e.target.value))} onFocus={centerOnFocus} placeholder="https:// (optional)" />
             </label>
           )}
           {pasteable && (
@@ -80,9 +80,15 @@ export default function CreditCard({
               Paste the post’s link
             </button>
           )}
-          <p role={msg ? "status" : undefined} className="m-0 text-[13px] leading-snug text-[#2E4A3B]">
-            {msg ?? "In the post: Share, then Copy link."}
-          </p>
+          {msg && !msg.calm ? (
+            <p role="alert" className="m-0 rounded-2xl bg-warn-tint px-4 py-3 text-sm font-semibold leading-snug text-warn-ink">
+              {msg.text}
+            </p>
+          ) : (
+            <p role={msg ? "status" : undefined} className="m-0 text-[13px] leading-snug text-[#2E4A3B]">
+              {msg?.text ?? "In the post: Share, then Copy link."}
+            </p>
+          )}
         </>
       )}
     </section>

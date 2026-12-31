@@ -122,6 +122,8 @@ export function parseIngredientLine(line: string, group: string | null = null): 
     ];
   }
 
+  // "(you can use baby back!) Got mine from @butcher_box"
+  t = t.replace(/(?<=[)!.])\s+(?:I\s+)?(?:got|get|buy|bought|ordered?)\s+(?:mine|these|this|them|it)\s+(?:from|at)\s+@?[\w.&' ]{2,40}!?$/i, "");
   t = t.replace(COUNT_X_SIZE, "$1 ($2) ");
   let qty: number | null = null;
   let unit: string | null = null;
@@ -209,7 +211,7 @@ const AMT_AT = new RegExp(`^(?:${AMT})(?:\\s*(?:-|–|—|to|or)\\s*(?:${AMT}))?
 const HOLDS_ON = /(?:^|[\s(])(?:into|in|at|of|to|plus|or|and|about|for|by|with|per|from|make|making|yields?|form|every|over|less|other|additional|another|the|dissolving|use|each|than|remaining|only|minus|equal|substitute|preferably|but|approx\.?|approximately|around|roughly|x|size|no\.?|step|serves|makes|makes about)$|[-+/x×&,=:(#~<>]$/i;
 /** "For the sauce: 1/2 cup mayonnaise" is a heading and an item. */
 const HEADING_BEFORE = /^(?!optional|garnish)[^:\d(]{2,45}:$/i;
-const NOT_FOOD_NEXT = /^(?:inch(?:es)?|in\.|cm|mm|min(?:ute)?s?|h(?:ou)?rs?|secs?|seconds?|days?|weeks?|degrees?|deg|percent|servings?|people|persons?|pieces?|slices?|halves|quarters|wedges|chunks|strips|cubes|parts?|each|total|more|to|or|and|x|by|of|times?|ingredients?|calories|cal|kcal|carbs?|protein|step|steps|per|ish)\b/i;
+const NOT_FOOD_NEXT = /^(?:inch(?:es)?|in\.|cm|mm|min(?:ute)?s?|h(?:ou)?rs?|secs?|seconds?|days?|weeks?|degrees?|deg|percent|servings?|people|persons?|pieces?|slices?|halves|quarters|wedges|chunks|strips|cubes|parts?|each|total|more|to|or|and|x|by|of|for|times?|ingredients?|calories|cal|kcal|carbs?|protein|step|steps|per|ish)\b/i;
 const SIZE_WORD = /^(?:(?:extra[- ])?large|medium|small|whole|big|heaping|scant|level|ripe|fresh|full|generous)\s+/i;
 /** Things recipes list with no amount. Only looked for in lines that have run together. */
 const BARE_START = /(?:(?:Kosher|Sea|Table|Flaky|Fine|Coarse)\s+[Ss]alt|Salt|Freshly\s+(?:ground|cracked)|(?:Black\s+[Pp]epper|Pepper)(?=\s+to\s+taste)|Pinch\s+of|Dash\s+of|Handful\s+of|(?:Juice|Zest)\s+(?:and\s+\w+\s+)?(?:of|from)|(?:Vegetable\s+oil|Canola\s+oil|Olive\s+oil|Peanut\s+oil|Neutral\s+oil|Avocado\s+oil|Oil)\s+for|(?:Nonstick\s+)?[Cc]ooking\s+[Ss]pray|(?:Fresh|Chopped|Sliced|Minced|Grated|Shredded|Lemon|Lime)\s+[\p{L} ]{2,30}?\s(?:for|to)\s+(?:garnish|serving|serve|topping|taste))/u;
@@ -218,7 +220,7 @@ const BARE_START = /(?:(?:Kosher|Sea|Table|Flaky|Fine|Coarse)\s+[Ss]alt|Salt|Fre
 const BULLET = /(?:^|\s)[✅✔☑☐□■●○•▪▫◦‣➡👉🔸🔹🔶🔷⭐·*]\uFE0F?\s*/gu;
 /** Packages, and words that only describe: "10.5 oz can", "8 oz room temperature", "3 cups cooked". */
 const PACKED = /^(?:cans?|tins?|bags?|bottles?|box(?:es)?|jars?|packages?|pkgs?|packets?|packs?|envelopes?|containers?|tubs?|cartons?|pouch(?:es)?|tubes?|sleeves?|blocks?|bricks?|logs?|trays?|bars?|rolls?|wheels?|cases?|sachets?|cups?)$/i;
-const DESCRIBES = /^(?:about|approx|approximately|roughly|around|plus|minus|or|and|of|in|on|the|a|an|to|for|from|with|without|into|per|each|total|net|wt|weight|size|sizes|style|brand|variety|flavou?r|kind|type|your|favou?rite|any|like|such|as|if|you|can|extra|more|less|half|full|low|reduced|fat|sodium|sugar-free|free|part|skim|moisture|family|value|party|snack|large|medium|small|big|mini|jumbo|regular|standard|whole|raw|dry|wet|dried|fresh|frozen|refrigerated|cold|warm|hot|cool|soft|firm|ripe|lean|plain|pure|organic|original|classic|instant|quick|unsalted|salted|unsweetened|sweetened|boneless|skinless|bone|bone-in|skin|skin-on|cooked|uncooked|room|temperature|temp|melted|mix|thick|thin|cut|florets?|cubes?|pieces?|chunks?|strips?|halves|quarters|optional|needed|taste|divided|leftover|store|bought|homemade|at|not|no|is|are|also|equals?)$/i;
+const DESCRIBES = /^(?:about|approx|approximately|roughly|around|plus|minus|or|and|of|in|on|the|a|an|to|for|from|with|without|into|per|each|total|net|wt|weight|size|sizes|style|brand|variety|flavou?r|kind|type|your|favou?rite|any|like|such|as|if|you|can|extra|more|less|half|full|low|reduced|fat|sodium|sugar-free|free|part|skim|moisture|family|value|party|snack|large|medium|small|big|mini|jumbo|regular|standard|whole|raw|dry|wet|dried|fresh|frozen|refrigerated|cold|warm|hot|cool|soft|dark|semi-?sweet|bittersweet|active|firm|ripe|lean|plain|pure|organic|original|classic|instant|quick|unsalted|salted|unsweetened|sweetened|boneless|skinless|bone|bone-in|skin|skin-on|cooked|uncooked|room|temperature|temp|melted|mix|thick|thin|cut|florets?|cubes?|pieces?|chunks?|strips?|halves|quarters|optional|needed|taste|divided|leftover|store|bought|homemade|at|not|no|is|are|also|equals?)$/i;
 const describes = (w: string) => w.length < 2 || DESCRIBES.test(w) || PACKED.test(w) || /[^e]ed$/i.test(w) || (/[^l]ly$/i.test(w) && !/^(?:jelly|barley)$/i.test(w));
 const stem = (w: string) => w.toLowerCase().replace(/(?:oes|es|s)$/, (e) => (e === "oes" ? "o" : ""));
 /** The words that name a food. */
@@ -233,6 +235,77 @@ const hasFood = (s: string) => {
   return w.some((x) => x.length > 2);
 };
 
+/** Units that can also be the size of one thing: "4 steaks 8 oz each". */
+const SIZES = /^(?:oz|fl oz|lb|g|kg|ml|l)$/;
+const upToNextAmount = (s: string) => {
+  const next = Array.from(s.matchAll(new RegExp(`\\s+(?=${AMT}(?:\\s|[a-z]|$))`, "gi"))).find((m) => /[\p{L}),;]$/u.test(s.slice(0, m.index)) && !HOLDS_ON.test(s.slice(0, m.index)));
+  return (next ? s.slice(0, next.index) : s).replace(/[,;]$/, "");
+};
+
+const LEAD = String.raw`(?:about |around |heaping |scant |generous )?`;
+const SHARED = String.raw`${LEAD}(?:(?:${AMT})(?:\s*(?:-|–|—|to|or)\s*(?:${AMT}))?|an?|one|two|three|half an?)?\s*(?:(?:heaping|scant|level|large|small|big|generous)\s+)?(\p{L}+)\.?`;
+/** "1 tbsp of each: salt, cumin", "1 tsp each salt and cumin" */
+const EACH_FIRST = new RegExp(`^(${SHARED})\\s*,?\\s+(?:of\\s+)?each(?:\\s+of(?:\\s+(?:the following|these))?)?\\s*(?:[:–—-]\\s*|\\s)(?=\\S)(.+)$`, "iu");
+/** "Salt and cumin, 1 tsp each" */
+const EACH_LAST = new RegExp(`^([^\\d¼½¾⅓⅔⅛⅜⅝⅞]+?)\\s*(?:[,:;(–—-]\\s*|\\s)(${SHARED})\\s+(?:of\\s+)?each\\)?[.!]?$`, "iu");
+/** "1 tsp salt and cumin, each" */
+const EACH_END = new RegExp(`^(${SHARED})\\s+(?:of\\s+)?([^\\d¼½¾⅓⅔⅛⅜⅝⅞]+?),?\\s+each[.!]?$`, "iu");
+/** Said about the whole list, or the last thing in it. */
+const EACH_TAIL = /\s*(?:,\s*)?(?:\b(?:plus|or (?:more|less|to taste)|to taste|for (?:the|your|garnish(?:ing)?|serving|topping|sprinkling|brushing|frying)|as needed|(?:\p{L}+ed|ground|cut|torn|split|left) (?:in|into|to|at|on|with|together|until|overnight|lengthwise|crosswise|for)|combined|mixed|whisked|stirred|blended|divided)\b.*|\([^()]*\)[.!]?)$/iu;
+/** Names with an "and" of their own. */
+const AND_INSIDE = /\b(half|mac(?:aroni)?|pork|bread|sweet|cookies|salt)([ -])and([ -])(half|cheese|beans|butter|sour|cream|vinegar)\b/gi;
+const COLOR = /^(?:red|green|yellow|orange|white|black|brown|purple|golden|blue|pink|light|sweet|hot|smoked|italian|english|mexican|chinese|korean|thai|french|greek)$/i;
+
+/** One amount for several things: "1 tbsp of each: salt, garlic powder, cumin" is three ingredients. Null when it isn't that. */
+function shareEach(line: string): string[] | null {
+  if (!/\beach\b/i.test(line)) return null;
+  line = line.replace(/^[^\p{L}\p{N}(]+/u, "").replace(/[,;]$/, "");
+  const last = line.match(EACH_LAST);
+  const m = line.match(EACH_FIRST) ?? (last ? [line, last[2], last[3], last[1]] : line.match(EACH_END));
+  if (!m) return null;
+  const [, amount, unitWord] = m;
+  const unit = /^t$/i.test(unitWord) ? "tsp" : UNIT_WORDS[unitWord.toLowerCase()];
+  if (!unit || (!/\d|[¼½¾⅓⅔⅛⅜⅝⅞]|\s/.test(amount) && !/^(?:pinch|dash|handful|splash)$/.test(unit))) return null;
+  // "Salmon and cod fillets, 6 oz each": how big each one is.
+  if (!EACH_FIRST.test(line) && SIZES.test(unit)) return null;
+  let list = m[3].trim().replace(/^\(([^()]*)\)$/, "$1");
+  const tail = list.match(EACH_TAIL);
+  if (tail) list = list.slice(0, tail.index).trim();
+  if (/\d|\b(?:such as|like|different|assorted|equal|of each|favou?rite|each)\b/i.test(list) || (/\bor\b/i.test(list) && !/(?:\band\b|&)/i.test(list))) return null;
+  list = list.replace(AND_INSIDE, "$1$2\u0001$3$4");
+  // Cut at commas and "and", but not inside brackets.
+  const pieces: { text: string; gap: string }[] = [];
+  let from = 0;
+  let gap = "";
+  for (const c of Array.from(list.matchAll(/\s*(?:[,;]\s*(?:(?:and|&)\s+)?|\s(?:and|&|\+)\s+)/gi))) {
+    if (parensOpen(list.slice(0, c.index))) continue;
+    pieces.push({ text: list.slice(from, c.index), gap });
+    gap = c[0];
+    from = c.index! + c[0].length;
+  }
+  pieces.push({ text: list.slice(from).replace(/[.!]+$/, ""), gap });
+  const food = (s: string) => /\u0001/.test(s) || foodWords(s).some((w) => !COLOR.test(w));
+  const items: string[] = [];
+  let waiting = "";
+  for (const p of pieces) {
+    if (!p.text.trim()) continue;
+    // "red and yellow peppers" and "finely chopped, fresh parsley" need what comes next; ", chopped" goes with what came before.
+    if (food(p.text)) {
+      items.push(waiting ? waiting + p.gap + p.text : p.text);
+      waiting = "";
+    } else waiting = waiting ? waiting + p.gap + p.text : p.text;
+  }
+  if (items.length < 2) return null;
+  // "kidney, black and pinto beans": the first two aren't foods without the last.
+  if (/\bbeans$/i.test(items[items.length - 1]) && items.slice(0, -1).some((x) => /\b(?:kidney|pinto|navy|cranberry|lima|fava|cannellini|white|black|red|pink|green)$/i.test(x))) return null;
+  if (waiting) items[items.length - 1] += `, ${waiting}`;
+  // "garlic and onion powder" is two powders.
+  if (/\bpowder$/i.test(items[items.length - 1]) && /and|&|\+/i.test(gap)) for (let i = items.length - 2; i >= 0 && /^(?:garlic|onion|chill?i|chile)$/i.test(items[i]); i--) items[i] += " powder";
+  if (tail) items[items.length - 1] += tail[0];
+  const of = /^(?:pinch|dash|handful|splash)$/.test(unit) ? " of" : "";
+  return items.map((x) => `${amount.trim()}${of} ${x.replace(/\u0001/g, "and").trim().replace(/^of\s+/i, "").replace(/^\p{Lu}(?=\p{Ll}+(?:\s\p{Ll}|$))/u, (c) => (last ? c.toLowerCase() : c))}`);
+}
+
 /** Does an ingredient start here: "2 tbsp soy sauce" (measured) or "2 large eggs" (counted)? */
 function startsItem(rest: string): "measured" | "counted" | null {
   const a = rest.match(AMT_AT);
@@ -245,10 +318,11 @@ function startsItem(rest: string): "measured" | "counted" | null {
   const size = after.match(SIZE_WORD);
   if (size) after = after.slice(size[0].length);
   const w = after.match(/^(\p{L}+)\.?(?=[\s(]|$)/u);
-  if (w && (UNIT_WORDS[w[1].toLowerCase()] || /^fl$/i.test(w[1]))) {
-    // "13.5 oz" and "15 oz each" describe the item before.
-    const next = after.slice(w[0].length).replace(/^\s*\([^)]*\)/, "").trim();
-    return /^\p{L}/u.test(next) && !/^(?:each|total|or|and|to|plus\b(?!\s*\d)|per|size|size[ds]?|package[ds]?|pkg|weight|drained|softened|melted|divided|optional)\b/i.test(next) ? "measured" : null;
+  if (w && (UNIT_WORDS[w[1].toLowerCase()] || /^(?:fl|t)$/i.test(w[1]))) {
+    // "13.5 oz" and "15 oz each" describe the item before, and "2 tbsp for the pan" is some of it.
+    const next = after.slice(w[0].length).replace(/^\s*\([^)]*\)/, "").trim().replace(/^(?:oz|ounces?)\b\.?\s*/i, (m) => (/^fl$/i.test(w[1]) ? "" : m));
+    if (/^(?:of )?each\b/i.test(next)) return !SIZES.test(UNIT_WORDS[w[1].toLowerCase()] ?? "") && shareEach(upToNextAmount(rest)) ? "measured" : null;
+    return /^\p{L}/u.test(next) && !/^(?:total|or|and|for|to|plus\b(?!\s*\d)|per|size|size[ds]?|package[ds]?|pkg|weight|drained|softened|melted|divided|optional)\b/i.test(next) ? "measured" : null;
   }
   // "Add 1 more": only lower-case-looking food words, never "20 minutes".
   return /^\p{L}{3,}/u.test(after) && !NOT_FOOD_NEXT.test(after) ? "counted" : null;
@@ -259,7 +333,7 @@ function saysAgain(before: string, rest: string): boolean {
   const amount = rest.match(AMT_AT);
   if (!amount) return false;
   // Up to where the next thing starts.
-  const after = rest.slice(amount[0].length);
+  const after = rest.slice(amount[0].length).replace(/^fl(?:uid)?\.?\s*(?=(?:oz|ounces?)\b)/i, "");
   // "1/4 cup plus 2 tbsp mayo" goes on past its second number.
   const next = Array.from(after.matchAll(new RegExp(`\\s+(?=${AMT}(?:\\s|[a-z]|$))`, "gi"))).find((m) => !HOLDS_ON.test(after.slice(0, m.index)));
   let said = (next ? after.slice(0, next.index) : after).replace(/\s(?:For (?:the|your)\s|\p{Lu}[^.\d]{2,45}:).*$/u, "");
@@ -277,7 +351,9 @@ function saysAgain(before: string, rest: string): boolean {
   const [a] = parseIngredientLine(before);
   const [b] = parseIngredientLine(rest.slice(0, amount[0].length) + (unitWord && unit ? `${unitWord} ` : "") + said);
   if (!a || !b || a.unit === b.unit) return false;
-  const [x, y] = [ingredientBase(a), ingredientBase(b)];
+  // A stick of butter is 8 tablespoons, so "1 stick butter, melted 2 tbsp butter" is two lots.
+  const base = (i: Ingredient) => ingredientBase(i.unit === "stick" && i.qty !== null ? { qty: i.qty * 8, unit: "tbsp" } : i);
+  const [x, y] = [base(a), base(b)];
   return !x || !y || x.kind !== y.kind || (y.base / x.base > 0.75 && y.base / x.base < 1.34);
 }
 
@@ -292,13 +368,23 @@ function amountsLast(line: string): boolean {
   return new RegExp(`\\s(?:${AMT})\\s*(?:${Object.keys(UNIT_WORDS).join("|")})\\.?$`, "i").test(line) || /^\p{Ll}/u.test(line) || (unit ? !first[2] || /\p{Lu}/u.test(first[2]) : /^\p{Lu}/u.test(first[1]));
 }
 
+/** "8 oz cheese, 4 oz cheddar, 4 oz mozzarella": the rest add up to the first. */
+function isBreakdown(listed: string[]): boolean {
+  const [first, ...rest] = listed.map((x) => parseIngredientLine(x)[0]);
+  if (!first?.qty || !/\b(?:cheeses?|berries|fruits?|nuts|mushrooms|vegetables|veggies|herbs|greens|peppers|beans|chocolate|meat)$/i.test(first.name)) return false;
+  return rest.every((i) => i?.qty && i.unit === first.unit) && Math.abs(rest.reduce((n, i) => n + i.qty!, 0) - first.qty) < 0.01;
+}
+
 function cut(line: string): { parts: string[]; measured: number } {
   const whole = { parts: [line], measured: startsItem(line) === "measured" ? 1 : 0 };
   // Ticks, dots or commas between items that each have their own amount say where to cut.
   const items = (list: string[]) => list.length > 1 && list.every((x) => !parensOpen(x) && (startsItem(x) ? !saysAgain("", x) : new RegExp(`^(?:${BARE_START.source}|salt\\b)`, "u").test(x)));
   const ticked = line.split(BULLET).map((x) => x.trim()).filter(Boolean);
   if (items(ticked)) return joinCuts(ticked);
+  const dashed = line.split(new RegExp(`(?:^|\\s+)[-–—]\\s+(?=${AMT}|${BARE_START.source})`, "u")).filter(Boolean);
+  if ((dashed.length > 2 || /^[-–—]\s/.test(line)) && items(dashed)) return joinCuts(dashed);
   const listed = line.replace(/[,;]$/, "").split(/[,;]\s+/);
+  if (listed.length > 2 && isBreakdown(listed)) return whole;
   if (listed.length > 2 && items(listed) && listed.filter((x) => startsItem(x) === "measured").length > 1) return joinCuts(listed);
   if (amountsLast(line)) return whole;
   const parts: string[] = [];
@@ -324,7 +410,7 @@ function cut(line: string): { parts: string[]; measured: number } {
   }
   parts.push(line.slice(from).trim());
   // "1 pkg hot dogs 16 oz beef": with nothing else in the line, that's most likely the size of the package.
-  if (parts.length === 2 && PACKED.test(parts[0].replace(AMT_AT, "").replace(/^\([^)]*\)\s*/, "").split(/[\s.]/)[0]) && !/^\d+\s*cup/i.test(parts[0]) && /^(?:oz|fl oz|lb|g|kg|ml|l)$/.test(parseIngredientLine(parts[1])[0]?.unit ?? "")) return whole;
+  if (parts.length === 2 && !(/^\S+\s+(?:cans?|tins?|jars?|bottles?|packets?|envelopes?|sachets?)\b/i.test(parts[0]) && /^(?:lb|kg)$/.test(parseIngredientLine(parts[1])[0]?.unit ?? "")) && PACKED.test(parts[0].replace(AMT_AT, "").replace(/^\([^)]*\)\s*/, "").split(/[\s.]/)[0]) && !/^\d+\s*cup/i.test(parts[0]) && /^(?:oz|fl oz|lb|g|kg|ml|l)$/.test(parseIngredientLine(parts[1])[0]?.unit ?? "")) return whole;
   return { parts, measured };
 }
 
@@ -334,20 +420,31 @@ function joinCuts(pieces: string[]) {
   return { parts: cuts.flatMap((c) => c.parts), measured: pieces.length + cuts.reduce((n, c) => n + Math.max(0, c.measured - 1), 0) };
 }
 
+/** The same, also with a heading or another ingredient in the line: "For the rub: 1 tbsp each salt and cumin". */
+function shareOut(line: string): string[] | null {
+  const alone = shareEach(line);
+  if (alone || !/\beach\b/i.test(line)) return alone;
+  const { parts } = cut(line);
+  return parts.length > 1 && parts.some(shareEach) ? parts.flatMap((p) => shareEach(p) ?? [p]) : null;
+}
+
 /** Two or more amounts, or far too long: probably more than one ingredient. */
 export function looksRunTogether(line: string): boolean {
-  const c = cut(line.replace(/\s+/g, " ").trim());
+  const flat = line.replace(/\s+/g, " ").trim();
+  if (shareOut(flat)) return true;
+  const c = cut(flat);
   return c.parts.length > 1 && c.measured >= 2 && (c.parts.length > 2 || line.length > 30);
 }
 
-/** One ingredient per line again. Without `force`, only lines that have clearly run together change. */
+/** One ingredient per line again. Without `force`, only lines that have clearly run together, or share one amount, change. */
 export function splitRunTogether(lines: string[], force = false): string[] {
   const flat = lines.map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
   const cuts = flat.map(cut);
   // Three measured amounts in one line is never one ingredient. Once a list has such a line, its shorter ones are suspect too.
   const broken = force || cuts.some((c) => c.measured >= 3);
-  if (!broken) return lines;
-  return flat.flatMap((l, i) => (force || cuts[i].measured >= 2 || (cuts[i].measured >= 1 && cuts[i].parts.length > 1) ? cuts[i].parts : [l]));
+  const shared = flat.map(shareOut);
+  if (!broken) return shared.some(Boolean) ? flat.flatMap((l, i) => shared[i] ?? [l]) : lines;
+  return flat.flatMap((l, i) => shared[i] ?? (force || cuts[i].measured >= 2 || (cuts[i].measured >= 1 && cuts[i].parts.length > 1) ? cuts[i].parts : [l]));
 }
 
 const isHeading = (line: string) => (/:$/.test(line) || /^for the [a-z ]+$/i.test(line)) && !/\d/.test(line);

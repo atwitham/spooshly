@@ -357,7 +357,7 @@ function NewRecipe() {
             ) : (
               <section className="flex flex-col gap-3 rounded-[26px] bg-primary-tint p-[18px]">
                 <h2 className="d m-0 text-lg font-extrabold">Bring in a recipe</h2>
-                <button type="button" onClick={paste} className="btn-primary h-16 gap-2.5 rounded-[18px] text-[19px]">
+                <button type="button" onClick={paste} className={`${saved ? "btn-outline font-bold" : "btn-primary"} h-16 gap-2.5 rounded-[18px] text-[19px]`}>
                   <ClipboardPaste size={23} aria-hidden />
                   Paste recipe
                 </button>
