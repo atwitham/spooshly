@@ -197,6 +197,8 @@ export function parseIngredientLine(line: string, group: string | null = null): 
     .replace(/[*:.]+$/, "")
     .trim();
   if (!name) name = t || text;
+  // A spoon of "pepper" is the black kind, as in "salt and pepper".
+  if (/^(?:tsp|tbsp|pinch|dash)$/.test(unit ?? "") && /^(?:(?:freshly|fresh|ground|cracked)\s+)*pepper$/i.test(name)) name = "black pepper";
   if (/\bdivided\b/i.test(text) && !/\boptional\b/i.test(text)) optional = false;
   return [{ text, qty, unit, name, optional, group }];
 }

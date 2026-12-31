@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Check, Link2 } from "lucide-react";
 import { canPaste, readPaste } from "@/lib/paste";
 import { onlyLink, postSite } from "@/lib/sharedRecipe";
@@ -27,6 +27,8 @@ export default function CreditCard({
   const [pasteable, setPasteable] = useState(false);
   const [msg, setMsg] = useState<{ text: string; calm?: boolean } | null>(null);
   useEffect(() => setPasteable(canPaste()), []);
+  // The Save bar would cover it: bring it to the middle.
+  const showIt = useCallback((el: HTMLParagraphElement | null) => el?.scrollIntoView({ block: "center", behavior: "smooth" }), []);
   const post = postSite(link);
 
   async function paste() {
@@ -81,7 +83,7 @@ export default function CreditCard({
             </button>
           )}
           {msg && !msg.calm ? (
-            <p role="alert" className="m-0 rounded-2xl bg-warn-tint px-4 py-3 text-sm font-semibold leading-snug text-warn-ink">
+            <p ref={showIt} role="alert" className="m-0 rounded-2xl bg-warn-tint px-4 py-3 text-sm font-semibold leading-snug text-warn-ink">
               {msg.text}
             </p>
           ) : (
