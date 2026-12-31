@@ -212,7 +212,7 @@ export default function RecipePage() {
               {m.items.map((it, i) => (
                 <div key={i}>
                   {it.ingredient.group && it.ingredient.group !== m.items[i - 1]?.ingredient.group && <div className="border-t border-divider px-4 pb-0.5 pt-3 text-[13px] font-bold text-muted first:border-t-0">{it.ingredient.group}</div>}
-                  <IngredientRow item={it} label={m.items.some((o) => o !== it && o.ingredient.text === it.ingredient.text) ? titleCase(it.ingredient.name) : showIngredient(it.ingredient.text, times, measures)} busy={busy} onAdd={() => run(() => addIngredients([it]))} onMatch={() => setMatch(it)} first={i === 0} />
+                  <IngredientRow item={it} label={m.items.some((o) => o.ingredient.text === it.ingredient.text && o.ingredient.name !== it.ingredient.name) ? titleCase(it.ingredient.name) : showIngredient(it.ingredient.text, times, measures)} busy={busy} onAdd={() => run(() => addIngredients([it]))} onMatch={() => setMatch(it)} first={i === 0} />
                 </div>
               ))}
             </div>
