@@ -198,7 +198,7 @@ export function parseIngredientLine(line: string, group: string | null = null): 
     .trim();
   if (!name) name = t || text;
   // A spoon of "pepper" is the black kind, as in "salt and pepper".
-  if (/^(?:tsp|tbsp|pinch|dash)$/.test(unit ?? "") && /^(?:(?:freshly|fresh|ground|cracked)\s+)*pepper$/i.test(name)) name = "black pepper";
+  if (/^(?:tsp|tbsp|pinch|dash)$/.test(unit ?? "") && /^(?:(?:freshly|fresh|ground|cracked)\s+)*pepper$/i.test(name) && !/\bpepper\b.*\b(?:chopped|diced|minced|sliced|seeded|deseeded|cored|julienned|roasted|grilled|strips|cubed|finely)\b/i.test(text)) name = "black pepper";
   if (/\bdivided\b/i.test(text) && !/\boptional\b/i.test(text)) optional = false;
   return [{ text, qty, unit, name, optional, group }];
 }
@@ -324,7 +324,7 @@ function startsItem(rest: string): "measured" | "counted" | null {
     // "13.5 oz" and "15 oz each" describe the item before, and "2 tbsp for the pan" is some of it.
     const next = after.slice(w[0].length).replace(/^\s*\([^)]*\)/, "").trim().replace(/^(?:oz|ounces?)\b\.?\s*/i, (m) => (/^fl$/i.test(w[1]) ? "" : m));
     if (/^(?:of )?each\b/i.test(next)) return !SIZES.test(UNIT_WORDS[w[1].toLowerCase()] ?? "") && shareEach(upToNextAmount(rest)) ? "measured" : null;
-    return /^\p{L}/u.test(next) && !/^(?:total|or|and|for|to|plus\b(?!\s*\d)|per|size|size[ds]?|package[ds]?|pkg|weight|drained|softened|melted|divided|optional)\b/i.test(next) ? "measured" : null;
+    return /^\p{L}/u.test(next) && !/^(?:total|or|and|for|to|plus\b(?!\s*\d)|per|size|size[ds]?|package[ds]?|pkg|weight|(?:drained|softened|melted)(?!\s+(?!(?:and|or|weight|for|in|if|at|to|until|then|well)\b)[a-z]{3,})|divided|optional)\b/i.test(next) ? "measured" : null;
   }
   // "Add 1 more": only lower-case-looking food words, never "20 minutes".
   return /^\p{L}{3,}/u.test(after) && !NOT_FOOD_NEXT.test(after) ? "counted" : null;
@@ -352,7 +352,8 @@ function saysAgain(before: string, rest: string): boolean {
   if (!own.every((w) => known.includes(stem(w))) || !own.some((w) => stem(w) === known[known.length - 1])) return false;
   const [a] = parseIngredientLine(before);
   const [b] = parseIngredientLine(rest.slice(0, amount[0].length) + (unitWord && unit ? `${unitWord} ` : "") + said);
-  if (!a || !b || a.unit === b.unit) return false;
+  // With no amount before it, this is the first: "Garlic Butter Shrimp 1 lb shrimp" is a dish, then its shrimp.
+  if (!a || !b || a.unit === b.unit || a.qty === null) return false;
   // A stick of butter is 8 tablespoons, so "1 stick butter, melted 2 tbsp butter" is two lots.
   const base = (i: Ingredient) => ingredientBase(i.unit === "stick" && i.qty !== null ? { qty: i.qty * 8, unit: "tbsp" } : i);
   const [x, y] = [base(a), base(b)];
@@ -370,11 +371,25 @@ function amountsLast(line: string): boolean {
   return new RegExp(`\\s(?:${AMT})\\s*(?:${Object.keys(UNIT_WORDS).join("|")})\\.?$`, "i").test(line) || /^\p{Ll}/u.test(line) || (unit ? !first[2] || /\p{Lu}/u.test(first[2]) : /^\p{Lu}/u.test(first[1]));
 }
 
-/** "8 oz cheese, 4 oz cheddar, 4 oz mozzarella": the rest add up to the first. */
+/** Foods named for a whole family, and what belongs to it. */
+const KINDS: [RegExp, RegExp][] = [
+  [/\bcheeses?$/i, /cheese|cheddar|mozzarella|parmesan|parmigiano|jack|colby|swiss|gouda|gruy[eè]re|provolone|feta|ricotta|asiago|fontina|brie|romano|pecorino|havarti|muenster|cotija/i],
+  [/\bberries$/i, /berr(?:y|ies)\b/i],
+  [/\bmushrooms$/i, /mushroom|cremini|shiitake|oyster|portobello|button|chanterelle|porcini|enoki/i],
+  [/\bnuts$/i, /nuts?\b|almond|pecan|cashew|pistachio/i],
+  [/\bbeans$/i, /beans?\b|black|pinto|kidney|navy|cannellini|garbanzo|chickpea/i],
+  [/\bpeppers$/i, /pepper|jalape[nñ]o|poblano|serrano|^(?:red|green|yellow|orange)$/i],
+  [/\bgreens$/i, /greens?\b|kale|spinach|arugula|chard|lettuce|romaine/i],
+  [/\bherbs$/i, /parsley|basil|thyme|rosemary|dill|cilantro|chives?|mint|oregano|sage|tarragon/i],
+  [/\bchocolate$/i, /chocolate|^(?:dark|white|semi-?sweet|bittersweet)$/i],
+  [/\bmeat$/i, /beef|pork|veal|lamb|turkey|chicken|sausage/i],
+];
+/** "8 oz cheese, 4 oz cheddar, 4 oz mozzarella": the rest are kinds of the first, and add up to it. */
 function isBreakdown(listed: string[]): boolean {
   const [first, ...rest] = listed.map((x) => parseIngredientLine(x)[0]);
-  if (!first?.qty || !/\b(?:cheeses?|berries|fruits?|nuts|mushrooms|vegetables|veggies|herbs|greens|peppers|beans|chocolate|meat)$/i.test(first.name)) return false;
-  return rest.every((i) => i?.qty && i.unit === first.unit) && Math.abs(rest.reduce((n, i) => n + i.qty!, 0) - first.qty) < 0.01;
+  const kinds = first?.qty ? KINDS.find(([family]) => family.test(first.name))?.[1] : undefined;
+  if (!kinds || !rest.every((i) => i?.qty && i.unit === first.unit && kinds.test(i.name))) return false;
+  return Math.abs(rest.reduce((n, i) => n + i.qty!, 0) - first.qty!) < 0.01;
 }
 
 function cut(line: string): { parts: string[]; measured: number } {
@@ -405,7 +420,7 @@ function cut(line: string): { parts: string[]; measured: number } {
     const bare = !heading && (new RegExp(`^(?:${BARE_START.source})`, "u").test(rest) || (/^salt (?:and (?:black )?pepper )?to taste\b/.test(rest) && !/(?:garlic|celery|seasoned|pink|himalayan|rock|flaky|fine|coarse)$/i.test(before) && !(/onion$/i.test(before) && startsItem(before) === "measured")));
     // "Salt and Pepper", "Fresh or dried": a joining word means it's all one.
     const kind = heading || (bare && !/(?:\b(?:and|or|of|with|plus|kosher|sea|table|to|freshly|fresh)|[&+,/(-])$/i.test(before)) ? "word" : HOLDS_ON.test(before) && !HEADING_BEFORE.test(before) ? null : startsItem(rest);
-    if (!kind || (kind !== "word" && saysAgain(before, rest))) continue;
+    if (!kind || (kind !== "word" && !HEADING_BEFORE.test(before) && saysAgain(before, rest))) continue;
     if (kind === "measured") measured++;
     parts.push(before.trim());
     from = at;

@@ -164,3 +164,66 @@ test("a caption with no recipe becomes a plain web search, and a cut one is noti
   assert.equal(cutShort("Follow for more"), false);
   assert.deepEqual(ings(recipeFromCaptionText("Orzo\nIngredients\n1 cup orzo\n2 cups broth… See more")!), ["1 cup orzo", "2 cups broth"]);
 });
+
+const BODY = "Ingredients\n1 lb pasta\n1 cup milk\nDirections\n1. Cook.";
+test("a dish that sounds like a page keeps its name, whatever line comes under it", () => {
+  const dishes = ["Chef Salad", "Chef John's Chili", "Chef's Kiss Meatballs", "Overnight Breakfast Bakes", "Mini Pizza Bakes", "Egg Bakes", "Game Day Eats", "Snack Board Party Foods", "Copycat Panda Kitchen", "The Best Sheet Pan Bakes", "The Best Chicken Recipes", "Chicken From My Kitchen", "B.L.T.", "Easy To Follow Bread", "5 Ingredient Chili", "7-Layer Dip"];
+  const under = ["Crisp, fresh and ready in ten", "Serves 4", "30 mins", "Easy Weeknight Dinner", "The easiest recipe to follow", "Please like and follow", "So good!"];
+  for (const d of dishes) {
+    for (const u of under) {
+      const r = recipeFromCaptionText(`${d}\n${u}\n${BODY}`)!;
+      assert.equal(r.title, d, `${d} / ${u}`);
+      assert.deepEqual(ings(r), ["1 lb pasta", "1 cup milk"]);
+    }
+    if (/^\d/.test(d)) continue;
+    assert.equal(read(`9:41\nReels\n${d}\nDon't forget to follow\n${BODY}`)!.title, d);
+    assert.equal(read(`9:41\nMade Up Page · Follow\n${d}\n30 mins\n${BODY}`)!.title, d);
+  }
+  for (const page of ["Sam Example Cooks", "Cooking with Sam", "the.hungry.fork", "The Lazy Cook", "Made Up Kitchen", "Sam Example · Follow", "Sam Example\n3h · 🌐", "Sam Example\nFollow"]) assert.equal(recipeFromCaptionText(`${page}\nLemon Orzo Bake\n${BODY}`)!.title, "Lemon Orzo Bake", page);
+});
+
+test("being asked to follow isn't a creator's name", () => {
+  for (const l of ["Don't forget to follow", "Don’t forget to Follow", "Please like and follow", "Like & Follow", "Easy to follow", "Anyone can follow", "Hit follow", "Click here to Follow", "Recipes you'll love to follow", "So good, follow", "Sunday dinners follow"]) assert.equal(creatorIn([`9:41\n${l}\nSoup\nIngredients`]), null, l);
+  for (const n of ["Made Up Kitchen", "Salt and Straw", "Dr. Test Example", "Me & My Kitchen", "madeup.kitchen"]) assert.equal(creatorIn([`9:41\n${n} · Follow\nSoup`]), n);
+});
+
+const oneLine = (text: string, title: string, want: string[], steps = 2) => {
+  const r = recipeFromCaptionText(text)!;
+  assert.ok(r, text);
+  assert.equal(r.title, title);
+  assert.deepEqual(ings(r), want);
+  assert.equal(r.steps.length, steps, r.steps.join(" / "));
+};
+const END = "Directions 1. Cook it all. 2. Serve warm with a smile.";
+
+test("one line, no heading: a dish named after its first ingredient keeps both", () => {
+  oneLine(`Garlic Butter Shrimp 1 lb shrimp 4 tbsp butter 5 cloves garlic 1 tsp salt 1 tbsp lemon juice ${END}`, "Garlic Butter Shrimp", ["1 lb shrimp", "4 tbsp butter", "5 cloves garlic", "1 tsp salt", "1 tbsp lemon juice"]);
+  oneLine(`Lemon Chicken 2 lbs chicken 1 cup broth 2 tbsp butter 1 tsp salt ${END}`, "Lemon Chicken", ["2 lbs chicken", "1 cup broth", "2 tbsp butter", "1 tsp salt"]);
+  oneLine(`Creamy Tomato Pasta 12 oz pasta 1 cup cream 2 tbsp butter 1 can crushed tomatoes ${END}`, "Creamy Tomato Pasta", ["12 oz pasta", "1 cup cream", "2 tbsp butter", "1 can crushed tomatoes"]);
+  oneLine(`Banana Bread 3 bananas 2 cups flour 1 cup sugar 2 eggs 1 tsp baking soda ${END}`, "Banana Bread", ["3 bananas", "2 cups flour", "1 cup sugar", "2 eggs", "1 tsp baking soda"]);
+  oneLine(`Grandma's 3 Bean Chili 1 lb beef 1 can black beans 1 can corn 1 onion ${END}`, "Grandma's 3 Bean Chili", ["1 lb beef", "1 can black beans", "1 can corn", "1 onion"]);
+  const four = `Lemon Chicken Serves 4 2 lbs chicken 1 cup broth 2 tbsp butter 1 tsp salt ${END}`;
+  oneLine(four, "Lemon Chicken", ["2 lbs chicken", "1 cup broth", "2 tbsp butter", "1 tsp salt"]);
+  assert.equal(recipeFromCaptionText(four)!.servings, "4");
+  oneLine("Garlic Butter Shrimp 1 lb shrimp 4 tbsp butter 5 cloves garlic 1 tsp salt 1 tbsp lemon juice Cook it all for 5 minutes. Serve warm.", "Garlic Butter Shrimp", ["1 lb shrimp", "4 tbsp butter", "5 cloves garlic", "1 tsp salt", "1 tbsp lemon juice"], 1);
+});
+
+test("one line with other headings is read right, or not at all", () => {
+  const rest = "✅ 1 lb pasta ✅ 2 tbsp olive oil ✅ 1 cup milk How to make it: Boil the pasta. Stir in the rest. Enjoy with family!";
+  for (const h of ["What you need:", "You'll need:", "You’ll need:", "All you need:", "Shopping list:", "Grocery list:", "Here's what's in it:", "What’s in it?", "WHAT YOU NEED:", "Ingredients:"]) oneLine(`Creamy Garlic Pasta ${h} ${rest}`, "Creamy Garlic Pasta", ["1 lb pasta", "2 tbsp olive oil", "1 cup milk"], 1);
+  oneLine("Creamy Garlic Pasta Ingredients: pasta, olive oil, milk and garlic Directions: Boil the pasta. Stir in the rest. Enjoy with family!", "Creamy Garlic Pasta", ["pasta", "olive oil", "milk and garlic"], 1);
+  for (const t of [`Creamy Garlic Pasta Grab these: ${rest}`, "Creamy Garlic Pasta Ingredients pasta olive oil milk garlic Directions Boil the pasta. Stir in the rest. Enjoy with family! Yum yum.", "We drove all day and here's what you need to know: the lake was calm, the kids were happy, and dinner was simple food by the fire with 2 old friends."]) assert.equal(recipeFromCaptionText(t), null, t);
+  oneLine("Creamy Garlic Pasta What you need: 1 lb pasta 2 tbsp olive oil 1 cup milk 3 cloves garlic Now the fun part: Boil the pasta. Stir in the rest.", "Creamy Garlic Pasta", ["1 lb pasta", "2 tbsp olive oil", "1 cup milk", "3 cloves garlic"], 1);
+  // On their own lines too.
+  const r = recipeFromCaptionText("Garlic Pasta\nWhat you’ll need:\nsalmon\n1 lb pasta\n2 tbsp oil\nHere’s how:\n1. Boil it.\n2. Eat it.")!;
+  assert.deepEqual(ings(r), ["salmon", "1 lb pasta", "2 tbsp oil"]);
+  assert.deepEqual(r.steps, ["Boil it.", "Eat it."]);
+});
+
+test("one line: every part's heading becomes a group", () => {
+  for (const h of ["Ingredients ", ""]) {
+    const r = recipeFromCaptionText(`Chicken Dinner ${h}For the chicken: 1 lb chicken 1 tbsp oil 1 tsp salt For the sauce: 1 cup cream 2 tbsp butter ${END}`)!;
+    assert.equal(r.title, "Chicken Dinner");
+    assert.deepEqual(r.ingredients.map((i) => `${i.group}|${i.text}`), ["For the chicken|1 lb chicken", "For the chicken|1 tbsp oil", "For the chicken|1 tsp salt", "For the sauce|1 cup cream", "For the sauce|2 tbsp butter"]);
+  }
+});
