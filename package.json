@@ -9,7 +9,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "tsx --test scripts/test-insights.ts scripts/test-recipes.ts scripts/test-plan.ts scripts/test-meals.ts scripts/test-shop.ts scripts/test-shared.ts"
+    "test": "tsx --test scripts/test-insights.ts scripts/test-recipes.ts scripts/test-plan.ts scripts/test-meals.ts scripts/test-shop.ts scripts/test-shared.ts scripts/test-lines.ts"
   },
   "dependencies": {
     "@supabase/auth-helpers-nextjs": "^0.10.0",

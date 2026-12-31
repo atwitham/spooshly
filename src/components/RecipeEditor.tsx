@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Camera, ClipboardPaste, ExternalLink, Plus, X } from "lucide-react";
-import { type Ingredient, parseIngredientLine } from "@/lib/ingredients";
+import { ArrowDown, ArrowUp, Camera, ClipboardPaste, ExternalLink, ListPlus, Plus, X } from "lucide-react";
+import { type Ingredient, looksRunTogether, parseIngredientLine, splitRows } from "@/lib/ingredients";
 import type { RecipeInput } from "@/lib/extras";
 import { FullScreen, centerOnFocus } from "./ui";
 import { useAuth } from "@/lib/AuthProvider";
@@ -281,6 +281,15 @@ export default function RecipeEditor({
 
         <section className="flex flex-col gap-2">
           <h2 className="lbl m-0">Ingredients · one per line</h2>
+          {lines.some((l) => looksRunTogether(l.text)) && (
+            <div role="status" className="flex flex-col gap-3 rounded-2xl bg-warn-tint p-4 text-warn-ink">
+              <p className="m-0 text-sm font-semibold leading-snug">Some ingredients ran together. Splooshly can put each one on its own line.</p>
+              <button type="button" onClick={() => setLines((p) => splitRows(p, (text, group) => ({ id: nextId++, text, group, from: [] })))} className="btn-primary h-12 gap-2 rounded-[14px] text-[15px]">
+                <ListPlus size={19} aria-hidden />
+                Split them up
+              </button>
+            </div>
+          )}
           {lines.map((l, i) => (
             <div key={l.id} className="flex flex-col gap-2">
               {l.group && l.group !== lines[i - 1]?.group && <span className="mt-1 text-sm font-bold">{l.group}</span>}

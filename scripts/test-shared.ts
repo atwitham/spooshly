@@ -104,3 +104,9 @@ test("a caption that only points to a recipe page gives that page's address", ()
   assert.equal(recipeSiteIn("Get it at https://example.com/recipes/soup?utm=1 now"), "https://example.com/recipes/soup");
   for (const t of ["example.com", "facebook.com/share/r/abc", "1/2 cup sugar", "Follow on instagram.com/cook", "350°F/180°C"]) assert.equal(recipeSiteIn(t), null, t);
 });
+
+test("slips the photo reader makes are put right, real words are left alone", () => {
+  const r = read("Slip Test Stew\nINGREDIENTS\n1.5 Ibs beef\n2 tbsp olive oll\nl cup broth\nI large onion\n1 Ib carrots\nDIRECTIONS\n1. Cook it all.\n2. Roll up and serve.\n#stew #dinner")!;
+  assert.deepEqual(ings(r), ["1.5 lbs beef", "2 tbsp olive oil", "1 cup broth", "1 large onion", "1 lb carrots"]);
+  assert.deepEqual(r.steps, ["Cook it all.", "Roll up and serve."]);
+});
