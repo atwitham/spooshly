@@ -1,17 +1,8 @@
-import { supabase } from "./supabaseClient";
-
-/** Calls one of Splooshly's own server routes as the signed-in person. */
-export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<{ ok: true; data: T } | { ok: false; error: string; code?: string; images?: string[]; caption?: string | null }> {
-  const { data } = await supabase.auth.getSession();
-  try {
-    const res = await fetch(path, {
-      method: init.method ?? (init.body ? "POST" : "GET"),
-      headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), Authorization: `Bearer ${data.session?.access_token ?? ""}` },
-      body: init.body ? JSON.stringify(init.body) : undefined,
-    });
-    const json = await res.json().catch(() => ({}));
-    return res.ok ? { ok: true, data: json as T } : { ok: false, error: json.error ?? "Something went wrong. Try again.", code: json.code, images: json.images, caption: json.caption };
-  } catch {
-    return { ok: false, error: "No connection. Check your internet and try again." };
-  }
+/* TEST VERSION ONLY, never merged: canned answers, no server. */
+export async function api<T>(path: string, init: { method?: string; body?: any } = {}): Promise<{ ok: true; data: T } | { ok: false; error: string; code?: string; images?: string[]; caption?: string | null }> {
+  await new Promise((r) => setTimeout(r, 400));
+  (window as any).__asked = [...((window as any).__asked ?? []), init.body?.url ?? path];
+  if (String(init.body?.url).includes("example.com/lemon-soup"))
+    return { ok: true, data: { recipe: { title: "Test Lemon Soup (from the site)", source_url: init.body.url, image_url: null, images: [], servings: "4", total_minutes: 30, tags: [], ingredients: [{ text: "2 lemons", name: "lemons", qty: 2, unit: null, note: null, group: null }], steps: ["Simmer."] } } as unknown as T };
+  return { ok: false, error: "I couldn’t find a recipe on that page.", code: "no_recipe", images: [], caption: null };
 }
