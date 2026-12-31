@@ -16,13 +16,13 @@ function query(table: string) {
   const q: any = {
     select: () => q, order: () => q, limit: () => q, in: () => q, is: () => q, neq: () => q, gte: () => q, lte: () => q,
     range: (a: number, b: number) => ((rows = rows.slice(a, b + 1)), q),
-    eq: (k: string, v: any) => ((rows = rows.filter((r) => r[k] === v)), q),
+    eq: (k: string, v: any) => ((rows = rows.filter((r) => r[k] === v)), q.change && rows.forEach((r) => Object.assign(r, q.change)), q),
     insert: (v: Row | Row[]) => {
       made = (Array.isArray(v) ? v : [v]).map((r) => ({ id: "n" + Math.random().toString(36).slice(2, 8), created_at: T, updated_at: T, ...r }));
       db[table].push(...made);
       return q;
     },
-    upsert: (v: Row) => q.insert(v), update: (v: Row) => (setTimeout(() => rows.forEach((r) => Object.assign(r, v))), q), delete: () => q,
+    upsert: (v: Row) => q.insert(v), update: (v: Row) => ((q.change = v), q), delete: () => q,
     single: async () => ({ data: (made ?? rows)[0] ?? null, error: null }),
     maybeSingle: async () => ({ data: (made ?? rows)[0] ?? null, error: null }),
     then: (ok: any, bad: any) => Promise.resolve({ data: made ?? rows, error: null }).then(ok, bad),
