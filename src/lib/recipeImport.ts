@@ -393,6 +393,24 @@ const STOP_HEAD = /^(?:notes?|recipe notes|nutrition(?:al)?(?: info(?:rmation)?|
 const STARTS_WITH_AMOUNT = /^[\s\-•*▢☐□·]*(?:\d|[¼½¾⅓⅔⅛]|an? (?:pinch|dash|handful|cup|few)\b)/i;
 const LOOKS_LIKE_STEP = /^\s*(?:step\s*)?\d+\s*[.):]\s+\S+(?:\s+\S+){4,}/i;
 
+/** "Mix. 2. Bake. 3. Cool.": numbered steps that lost their line breaks. The numbers have to run on. */
+export function splitSteps(step: string): string[] {
+  const marks = Array.from(step.matchAll(/(?:^|[.!?)]\s+)(\d{1,2})[.)]\s+(?=\p{Lu})/gu));
+  const out: string[] = [];
+  let from = 0;
+  let last: number | null = null;
+  for (const m of marks) {
+    const n = Number(m[1]);
+    if (last === null ? n > 2 : n !== last + 1) return [step];
+    const at = m.index! + m[0].search(/\d/);
+    if (at > from) out.push(step.slice(from, at).trim());
+    from = m.index! + m[0].length;
+    last = n;
+  }
+  out.push(step.slice(from).trim());
+  return out.filter(Boolean);
+}
+
 /** Pasted recipe text (a caption, a note, a page that couldn't be opened). */
 export function recipeFromText(text: string): ImportedRecipe | null {
   const lines = cleanText(text.replace(/</g, "&lt;")).split("\n").map((l) => l.trim()).filter(Boolean);
@@ -424,5 +442,6 @@ export function recipeFromText(text: string): ImportedRecipe | null {
   }
   const ingredients = parseIngredientList(ing);
   if (ingredients.length === 0) return null;
+  steps.splice(0, steps.length, ...steps.flatMap(splitSteps));
   return { title: title || "Untitled recipe", source_url: null, image_url: null, servings, total_minutes: minutes, ingredients, steps: steps.filter(Boolean), tags: [] };
 }

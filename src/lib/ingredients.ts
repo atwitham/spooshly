@@ -197,14 +197,116 @@ export function parseIngredientLine(line: string, group: string | null = null): 
   return [{ text, qty, unit, name, optional, group }];
 }
 
+// ---------------------------------------------------------------------------
+// Copying a caption can lose its line breaks: "2 tbsp pickle juice 1 tsp
+// onion powder Salt to taste 1/2 tsp cayenne". These put them back.
+// ---------------------------------------------------------------------------
+const AMT = String.raw`(?:\d+\s*[¼½¾⅓⅔⅛⅜⅝⅞]|[¼½¾⅓⅔⅛⅜⅝⅞]|\d+(?:\s+|-)\d+[/⁄]\d+|\d+[/⁄]\d+|\d*\.\d+|\d+)`;
+const AMT_AT = new RegExp(`^(?:${AMT})(?:\\s*(?:-|–|—|to|or)\\s*(?:${AMT}))?(?![\\d/⁄%°.x×"”″])\\s*`, "i");
+/** After one of these, a number belongs to what came before: "cut into 4 slices", "1/4 cup plus 2 tbsp". */
+const HOLDS_ON = /(?:^|[\s(])(?:into|in|at|of|to|plus|or|and|about|for|by|with|per|from|make|making|yields?|form|every|over|less|other|additional|another|the|dissolving|use|each|than|remaining|only|minus|equal|substitute|preferably|but|approx\.?|approximately|around|roughly|x|size|no\.?|step|serves|makes|makes about)$|[-+/x×&,=:(#~<>]$/i;
+/** "For the sauce: 1/2 cup mayonnaise" is a heading and an item. */
+const HEADING_BEFORE = /^(?!optional|garnish)[^:\d(]{2,45}:$/i;
+const NOT_FOOD_NEXT = /^(?:inch(?:es)?|in\.|cm|mm|min(?:ute)?s?|h(?:ou)?rs?|secs?|seconds?|days?|weeks?|degrees?|deg|percent|servings?|people|persons?|pieces?|slices?|halves|quarters|wedges|chunks|strips|cubes|parts?|each|total|more|to|or|and|x|by|of|times?|ingredients?|calories|cal|kcal|carbs?|protein|step|steps|per|ish)\b/i;
+const SIZE_WORD = /^(?:(?:extra[- ])?large|medium|small|whole|big|heaping|scant|level|ripe|fresh|full|generous)\s+/i;
+/** Things recipes list with no amount. Only looked for in lines that have run together. */
+const BARE_START = /(?:(?:Kosher|Sea|Table|Flaky|Fine|Coarse)\s+[Ss]alt|Salt|Freshly\s+(?:ground|cracked)|(?:Black\s+[Pp]epper|Pepper)(?=\s+to\s+taste)|Pinch\s+of|Dash\s+of|Handful\s+of|(?:Juice|Zest)\s+(?:and\s+\w+\s+)?(?:of|from)|(?:Vegetable\s+oil|Canola\s+oil|Olive\s+oil|Peanut\s+oil|Neutral\s+oil|Avocado\s+oil|Oil)\s+for|(?:Nonstick\s+)?[Cc]ooking\s+[Ss]pray|(?:Fresh|Chopped|Sliced|Minced|Grated|Shredded|Lemon|Lime)\s+[\p{L} ]{2,30}?\s(?:for|to)\s+(?:garnish|serving|serve|topping|taste))/u;
+
+const parensOpen = (s: string) => (s.match(/\(/g)?.length ?? 0) > (s.match(/\)/g)?.length ?? 0);
+/** Has a word that could be food, not only amounts, sizes and a unit. "1/8 tsp clove" does: its unit comes first. */
+const hasFood = (s: string) => {
+  const w = s.replace(/\([^)]*\)/g, " ").split(/[^\p{L}]+/u).filter((x) => x && !/^(?:large|medium|small|whole|heaping|scant|level|extra|about|approx|approximately|fluid|fl)$/i.test(x));
+  if (w[0] && UNIT_WORDS[w[0].toLowerCase()]) w.shift();
+  return w.some((x) => x.length > 2);
+};
+
+/** Does an ingredient start here: "2 tbsp soy sauce" (measured) or "2 large eggs" (counted)? */
+function startsItem(rest: string): "measured" | "counted" | null {
+  const a = rest.match(AMT_AT);
+  if (!a) return null;
+  let after = rest.slice(a[0].length).replace(/^\([^)]*\)\s*/, "");
+  // "1 14 oz can tomatoes": the size of the can comes between.
+  after = after.replace(new RegExp(`^${AMT}\\s*-?\\s*(?:ounces?|oz|pounds?|lbs?|grams?|g|ml)\\.?\\s+(?=(?:cans?|tins?|packages?|pkgs?|packets?|bags?|box(?:es)?|jars?|bottles?)\\b)`, "i"), "");
+  const size = after.match(SIZE_WORD);
+  if (size) after = after.slice(size[0].length);
+  const w = after.match(/^(\p{L}+)\.?(?=[\s(]|$)/u);
+  if (w && (UNIT_WORDS[w[1].toLowerCase()] || /^fl$/i.test(w[1]))) {
+    // "13.5 oz" and "15 oz each" describe the item before.
+    const next = after.slice(w[0].length).replace(/^\s*\([^)]*\)/, "").trim();
+    return /^\p{L}/u.test(next) && !/^(?:each|total|or|and|to|plus\b(?!\s*\d)|per|size|size[ds]?|package[ds]?|pkg|weight|drained|softened|melted|divided|optional)\b/i.test(next) ? "measured" : null;
+  }
+  // "Add 1 more": only lower-case-looking food words, never "20 minutes".
+  return /^\p{L}{3,}/u.test(after) && !NOT_FOOD_NEXT.test(after) ? "counted" : null;
+}
+
+function cut(line: string): { parts: string[]; measured: number } {
+  const parts: string[] = [];
+  let from = 0;
+  let measured = startsItem(line) === "measured" ? 1 : 0;
+  for (const m of Array.from(line.matchAll(/\s+(?=\S)/g))) {
+    const at = m.index! + m[0].length;
+    if (at <= from) continue;
+    const before = line.slice(from, m.index!);
+    if (parensOpen(before) || !hasFood(before)) continue;
+    const rest = line.slice(at);
+    // "about 1 1/2 pounds": a fraction right after a number is the rest of it.
+    if (/(?:^|\s)\d+$/.test(before) && /^(?:\d+[/⁄]\d|[¼½¾⅓⅔⅛⅜⅝⅞])/.test(rest)) continue;
+    const heading = rest.match(/^(?:For (?:the |your )?[^:\d.]{2,45}|(?:\p{Lu}[\p{L}’'&-]*\s?){1,4}(?:[\p{Ll}’'&-]+\s?){0,3}):(?=\s|$)/u);
+    const bare = !heading && new RegExp(`^(?:${BARE_START.source})`, "u").test(rest);
+    // "Salt and Pepper", "Fresh or dried": a joining word means it's all one.
+    const kind = heading || (bare && !/(?:\b(?:and|or|of|with|plus|kosher|sea|table|to|freshly|fresh)|[&+,/(-])$/i.test(before)) ? "word" : HOLDS_ON.test(before) && !HEADING_BEFORE.test(before) ? null : startsItem(rest);
+    if (!kind) continue;
+    if (kind === "measured") measured++;
+    parts.push(before.trim());
+    from = at;
+  }
+  parts.push(line.slice(from).trim());
+  return { parts, measured };
+}
+
+/** Two or more amounts, or far too long: probably more than one ingredient. */
+export function looksRunTogether(line: string): boolean {
+  const c = cut(line.replace(/\s+/g, " ").trim());
+  return c.parts.length > 1 && c.measured >= 2 && line.length > 30;
+}
+
+/** One ingredient per line again. Without `force`, only lines that have clearly run together change. */
+export function splitRunTogether(lines: string[], force = false): string[] {
+  const flat = lines.map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const cuts = flat.map(cut);
+  // Three measured amounts in one line is never one ingredient. Once a list has such a line, its shorter ones are suspect too.
+  const broken = force || cuts.some((c) => c.measured >= 3);
+  if (!broken) return lines;
+  return flat.flatMap((l, i) => (force || cuts[i].measured >= 2 || (cuts[i].measured >= 1 && cuts[i].parts.length > 1) ? cuts[i].parts : [l]));
+}
+
+const isHeading = (line: string) => (/:$/.test(line) || /^for the [a-z ]+$/i.test(line)) && !/\d/.test(line);
+
+/** For the recipe editor: rows that hold several ingredients become one row each, and a stuck heading takes its place. */
+export function splitRows<T extends { text: string; group: string | null }>(rows: T[], make: (text: string, group: string | null) => T): T[] {
+  let moved: { from: string | null; to: string } | null = null;
+  return rows.flatMap((r) => {
+    if (moved && r.group !== moved.from) moved = null;
+    const parts = looksRunTogether(r.text) ? splitRunTogether([r.text], true) : [r.text];
+    if (parts.length === 1 && !moved) return [r];
+    const out: T[] = [];
+    for (const p of parts) {
+      if (parts.length > 1 && isHeading(p)) moved = { from: r.group, to: p.replace(/:$/, "") };
+      else out.push(make(p, moved ? moved.to : r.group));
+    }
+    return out;
+  });
+}
+
 /** Turns a block of lines into ingredients; "For the sauce:" becomes a group heading. */
-export function parseIngredientList(lines: string[]): Ingredient[] {
+export function parseIngredientList(list: string[]): Ingredient[] {
+  const lines = splitRunTogether(list);
   const out: Ingredient[] = [];
   let group: string | null = null;
   for (const raw of lines) {
     const line = raw.replace(/\s+/g, " ").trim();
     if (!line) continue;
-    if ((/:$/.test(line) || /^for the [a-z ]+$/i.test(line)) && !/\d/.test(line)) {
+    if (isHeading(line)) {
       group = line.replace(/:$/, "");
       continue;
     }
