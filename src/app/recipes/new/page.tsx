@@ -281,7 +281,7 @@ function NewRecipe() {
                 <label className="flex flex-col gap-2">
                   <span className="d flex items-center gap-2 text-lg font-extrabold">
                     <ClipboardPaste size={20} aria-hidden />
-                    Paste the text
+                    {needsWords ? "Or paste it" : "Paste the text"}
                   </span>
                   <span className="text-[13px] leading-snug text-muted">Copy the recipe from the page, a caption or a note, ingredients and steps together.</span>
                   <textarea rows={8} className="w-full rounded-2xl border-[1.5px] border-line bg-surface px-3.5 py-3 text-base leading-snug outline-none focus:border-primary" value={text} onChange={(e) => setText(e.target.value)} />
