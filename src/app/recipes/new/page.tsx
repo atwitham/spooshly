@@ -311,7 +311,7 @@ function NewRecipe() {
               <Share size={22} className="flex-none text-primary" aria-hidden />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="font-bold">Send recipes from Facebook</span>
-                <span className="text-[13px] text-muted">Add Splooshly to your iPhone’s share button</span>
+                <span className="text-[13px] text-muted">Set up your iPhone’s share menu</span>
               </span>
               <ChevronRight size={20} className="flex-none text-muted" aria-hidden />
             </Link>
