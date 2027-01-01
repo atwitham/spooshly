@@ -95,6 +95,8 @@ export default function Shots() {
       anywayWords: async () => { await C.anyway(); clip("Waffles\n" + W.split("\n").slice(1).join("\n")); await tap("Paste recipe"); await sleep(600); },
       cursor: async () => { await open(); await tap("Type or paste"); S.focused = D().activeElement === D().querySelector("textarea"); },
       shortPair: async () => { await open(); clip("Test Sauce\nIngredients\n2 T butter 1 t salt\n2 tbsp butter 1 cup broth\nDirections\n1. Melt the butter.\n2. Stir in the broth."); await tap("Paste recipe"); await checked(); },
+      shortPairList: async () => { await C.shortPair(); await keep(); await tap("Add 3 missing"); await list(); },
+      shortPairSplit: async () => { await C.shortPair(); await tap("Split them up"); },
       ribsMore: async () => { await C.ribs(); await more(2); },
       creditBadTyped: async () => { await C.creditBad(); type(D().querySelector("input[type=url]"), "https://www.facebook.com/share/r/abc3"); await sleep(200); },
       creditDismissed: async () => { await C.words(); clip("dismiss"); await tap("Paste the post"); },
