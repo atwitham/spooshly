@@ -306,3 +306,7 @@ test("real words and real sizes at the front of a line stay", () => {
   const r = read("Slip Bake\nIngredients\n11b beef\n11/2 cups milk\nY2 cup oil\n2 Ibs rice\n3 1b pork\nDirections\nMix it.")!;
   assert.deepEqual(ings(r), ["1 lb beef", "1 1/2 cups milk", "1/2 cup oil", "2 lbs rice", "3 lb pork"]);
 });
+
+test("the round profile picture isn't part of the creator's name", () => {
+  for (const [l, want] of [["Oo  Made Up Kitchen - Follow", "Made Up Kitchen"], ["(@)   Made Up Kitchen · Follow", "Made Up Kitchen"], ["Dr Sam Cooks · Follow", "Dr Sam Cooks"], ["Jo Example · Follow", "Jo Example"]]) assert.equal(creatorIn([`${l}\n3h\nTest Bake\nIngredients\n1 egg`]), want);
+});
