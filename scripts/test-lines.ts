@@ -1,7 +1,7 @@
 /** Ingredient lists that lost their line breaks, and lists that must stay as they are. Run: npm test */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { looksRunTogether, parseIngredientLine, allIngredients, parseIngredientList, showFractions, splitIngredients, splitRows, splitRunTogether } from "../src/lib/ingredients";
+import { looksRunTogether, oneAmountForAll, parseIngredientLine, allIngredients, parseIngredientList, showFractions, splitIngredients, splitRows, splitRunTogether } from "../src/lib/ingredients";
 import { showIngredient, showStep } from "../src/lib/measures";
 import { type MealOnPlan, planNeeds } from "../src/lib/plan";
 import { type KitchenView, type Recipe, checkRecipe, recipeRows } from "../src/lib/recipes";
@@ -302,4 +302,19 @@ test("chopped or diced pepper is a fresh one, ground pepper is black", () => {
 test("melted butter and drained capers can start an ingredient, 'melted' alone can't", () => {
   assert.deepEqual(splitRunTogether(["1/4 cup sherry 2 tablespoons melted butter 1 teaspoon drained capers 1 cup rice"], true), ["1/4 cup sherry", "2 tablespoons melted butter", "1 teaspoon drained capers", "1 cup rice"]);
   for (const l of ["1 stick butter 1/2 cup melted and cooled", "1 can tuna 5 oz drained weight"]) assert.equal(looksRunTogether(l), false, l);
+});
+
+test("two short ingredients on one line are noticed, one said twice isn't", () => {
+  for (const [l, want] of [["2 tbsp butter 1 cup broth", ["2 tbsp butter", "1 cup broth"]], ["2 T butter 1 t salt", ["2 T butter", "1 t salt"]]] as [string, string[]][]) {
+    assert.equal(looksRunTogether(l), true, l);
+    assert.deepEqual(splitRunTogether([l], true), want);
+  }
+  for (const l of ["1 stick butter 8 tbsp", "1 cup butter 2 sticks", "1 lb beef 16 oz", "1 can corn 15 oz"]) assert.equal(looksRunTogether(l), false, l);
+});
+
+test("one amount for several things changes with the servings before it's split", () => {
+  const l = "1 tbsp of each: sea salt, garlic powder, cumin";
+  assert.equal(oneAmountForAll(l), true);
+  assert.equal(showIngredient(l, 1.5), "1½ tbsp of each: sea salt, garlic powder, cumin");
+  for (const o of ["2 tbsp butter 1 cup broth 1 tsp salt", "1 cup rice", "Salt and pepper, 1 tsp each"]) assert.equal(oneAmountForAll(o), false, o);
 });

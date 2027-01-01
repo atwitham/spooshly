@@ -6,7 +6,7 @@ import { useMemo, useRef, useState } from "react";
 import { CalendarPlus, Check, ChefHat, Clock, ExternalLink, Pencil, Pin, Plus, ShoppingCart, Tag, Trash2, Users } from "lucide-react";
 import { useKitchen } from "@/lib/KitchenProvider";
 import { deleteRecipe, forgetMatch, markRecipe, saveMatches, setRecipeCookbooks, setRecipeIngredients } from "@/lib/extras";
-import { splitIngredients } from "@/lib/ingredients";
+import { oneAmountForAll, splitIngredients } from "@/lib/ingredients";
 import { type Measures, readYield, showIngredient, showStep, stepsNameAmounts, yieldLabel } from "@/lib/measures";
 import { type IngredientStatus, type Recipe, checkRecipe, fmtMinutes, recipeRows } from "@/lib/recipes";
 import { titleCase } from "@/lib/match";
@@ -239,7 +239,7 @@ export default function RecipePage() {
                 <div key={i}>
                   {ingredient.group && ingredient.group !== rows[i - 1]?.ingredient.group && <div className="border-t border-divider px-4 pb-0.5 pt-3 text-[13px] font-bold text-muted first:border-t-0">{ingredient.group}</div>}
                   {several ? (
-                    <SeveralRow items={[it, ...more]} text={ingredient.text} label={showIngredient(ingredient.text)} busy={busy} onAdd={(need) => run(() => addIngredients(need))} first={i === 0} />
+                    <SeveralRow items={[it, ...more]} text={ingredient.text} label={oneAmountForAll(ingredient.text) ? showIngredient(ingredient.text, times) : showIngredient(ingredient.text)} busy={busy} onAdd={(need) => run(() => addIngredients(need))} first={i === 0} />
                   ) : (
                     <IngredientRow item={it} label={m.items.some((o) => o.ingredient.text === it.ingredient.text && o.ingredient.name !== it.ingredient.name) ? titleCase(it.ingredient.name) : showIngredient(it.ingredient.text, times, measures)} busy={busy} onAdd={() => run(() => addIngredients([it]))} onMatch={() => setMatch(it)} first={i === 0} />
                   )}

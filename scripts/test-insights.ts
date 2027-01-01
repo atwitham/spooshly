@@ -131,7 +131,8 @@ test("meat runway sanity check ≈ 53 meals, ~5 months", () => {
   assert.equal(r.confidence.label, "Low");
   assert.ok(r.band && r.band.low < r.months! && r.band.high > r.months!);
   assert.equal(r.rows.find((x) => x.product.id === "andouille")!.learnedFrom, 0);
-  assert.equal(r.rows.find((x) => x.product.id === "shrimp")!.status.text, "use by Oct 28");
+  // The year shows too once that day is in another year.
+  assert.match(r.rows.find((x) => x.product.id === "shrimp")!.status.text, /^use by Oct 28(?:, 2026)?$/);
   assert.equal(r.rows.find((x) => x.product.id === "turkey")!.status.text, "out");
 });
 

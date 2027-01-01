@@ -227,3 +227,82 @@ test("one line: every part's heading becomes a group", () => {
     assert.deepEqual(r.ingredients.map((i) => `${i.group}|${i.text}`), ["For the chicken|1 lb chicken", "For the chicken|1 tbsp oil", "For the chicken|1 tsp salt", "For the sauce|1 cup cream", "For the sauce|2 tbsp butter"]);
   }
 });
+
+test("every heading works with every list mark, on its own lines, in a screenshot and on one line", () => {
+  const heads = ["Ingredients", "INGREDIENTS", "The ingredients", "Ingredients list", "Ingredients needed", "What you need", "What you’ll need", "WHAT YOU NEED", "You'll need", "All you need", "Shopping list", "Grocery list", "Here's what's in it", "🛒 Ingredients 🛒"];
+  const marks = ["", "✅ ", "✅", "☑️ ", "✔️ ", "🔸 ", "▪️ ", "▪ ", "• ", "•", "- ", "– ", "* ", "· ", "● ", "▢ ", "☐ ", "👉 ", "➡️ ", "→ ", "🧄 ", "1. ", "1) ", "1️⃣ "];
+  const steps: [string, string][] = [["How to make it", "Boil the pasta. Stir in the rest."], ["Directions", "1. Boil the pasta. 2. Stir in the rest."], ["Here’s how", "1. Boil the pasta. 2. Stir in the rest."]];
+  const foods = ["1 lb pasta", "2 tbsp olive oil", "1/2 cup milk", "½ tsp salt", "3 cloves garlic"];
+  const same = (r: ReturnType<typeof read>, from: string) => {
+    assert.ok(r, from);
+    assert.equal(r.title, "Creamy Garlic Pasta", from);
+    assert.deepEqual(r.ingredients.map((i) => [i.text, i.qty, i.unit, i.group ?? null]), [[foods[0], 1, "lb", null], [foods[1], 2, "tbsp", null], [foods[2], 0.5, "cup", null], [foods[3], 0.5, "tsp", null], [foods[4], 3, "clove", null]], from);
+    assert.match(r.steps[0], /^Boil the pasta/, from);
+  };
+  for (const h of heads) for (const colon of ["", ":"]) for (const m of marks) for (const [s, how] of steps) {
+    const parts = ["Creamy Garlic Pasta", h + colon, ...foods.map((f, i) => m.replace("1", String(i + 1)) + f), s + colon];
+    const lines = [...parts, ...how.split(/(?<=[a-z]\.) /)].join("\n");
+    same(recipeFromCaptionText(lines), lines);
+    same(read(`9:41\nMade Up Page · Follow\n${lines}\nSee less\nLike Comment Share`), lines);
+    const flat = [...parts, how].join(" ");
+    same(recipeFromCaptionText(flat), flat);
+  }
+});
+
+test("a dish named with a number word keeps its first ingredient on one line", () => {
+  const rest = ["4 cups water", "1 jar sauce", "1 tsp salt"];
+  for (const [name, first] of [["One Pot Pasta", "12 oz pasta"], ["One Pan Chicken", "2 lbs chicken"], ["Three Cheese Ziti", "1 lb ziti"], ["Two Ingredient Bagels", "1 cup flour"], ["One Pot Beef Chili", "1 lb ground beef"], ["Six Layer Dip", "1 can beans"], ["one pot pasta", "12 oz pasta"], ["A Few Good Meatballs", "1 lb meat"]]) {
+    for (const h of [" ", " Ingredients: ", " Ingredients list: ", " What you need: "]) oneLine(`${name}${h}${[first, ...rest].join(" ")} ${END}`, name, [first, ...rest]);
+    assert.equal(recipeFromCaptionText(`${name} Ingredients list: ${[first, ...rest].join(" ")} ${END}`)!.ingredients[0].group ?? null, null);
+  }
+});
+
+test("marks show where a list starts when it has no heading, and slips aren't list numbers", () => {
+  for (const m of ["- ", "✅ ", "• "]) oneLine(`Rice Pudding ${["1 cup rice", "2 cups milk", "1/2 cup sugar", "1 tsp cinnamon"].map((x) => m + x).join(" ")} ${END}`, "Rice Pudding", ["1 cup rice", "2 cups milk", "1/2 cup sugar", "1 tsp cinnamon"]);
+  assert.equal(recipeFromCaptionText("The best night ever - 2 kids, 1 dog and a pizza - 3 hours of games - so much fun for everyone at home, we should do it again soon"), null);
+  assert.deepEqual(ings(recipeFromCaptionText("Dip\nIngredients\n1. 5 lbs beef\n2 cans beans\n- 1-2 cups corn\nDirections\nMix.")), ["1. 5 lbs beef", "2 cans beans", "1-2 cups corn"]);
+  const r = recipeFromCaptionText("Dip\nServes 6\nWhat you need:\n✅ 1.5 lbs beef\n✅ Salt\nFor the top:\n🧀 1 cup cheese\nHow to make it:\n👉 Mix.\n👉 Bake.")!;
+  assert.equal(r.servings, "6");
+  assert.deepEqual(r.ingredients.map((i) => `${i.group ?? ""}|${i.text}`), ["|1.5 lbs beef", "|Salt", "For the top|1 cup cheese"]);
+  assert.deepEqual(r.steps, ["Mix.", "Bake."]);
+});
+
+// What the app's photo reader really made of made-up screenshots, one for each kind of list mark.
+const SEEN: Record<string, string> = {
+  "tester's ✓": "Sam Example Cooks - Follow\n2 h\nSmoky Bean Chi li\nWhat you need:\nv/ 2 cans black beans\nv1 lb ground beef\nv1 onion, diced\nv/ 2 tbsp chili powder\nHow to make it:\nBrown the beef with the onion.\nAdd the beans and chili powder and\nsimmer for 30 minutes.\n412 likes 38 comments",
+  "✅ in dark mode": "9:41\nOo  Made Up Kitchen - Follow\n3h\nSmoky Bean Chili\nWhat you need:\nM 2 cans black beans\nM 11b ground beef\nM 1 onion, diced\nM 2 tbsp chili powder\nM 1/2 cup sour cream\nM Salt and pepper to taste\nHow to make it:\nBrown the beef with the onion.\nAdd the beans and chili powder and\nsimmer for 30 minutes.\n412                                              38 comments\nLike             Comment           Share",
+  "✅ in light mode": "9:41\nOo  Made Up Kitchen - Follow\n3h\nSmoky Bean Chili\nWhat you need:\n 2 cans black beans\n 11b ground beef\n 1 onion, diced\n 2 tbsp chili powder\n 1/2 cup sour cream\n Salt and pepper to taste\nHow to make it:\nBrown the beef with the onion.\nAdd the beans and chili powder and\nsimmer for 30 minutes.\n412                                              38 comments\nLike             Comment           Share",
+  "✅ over a reel": "9:41\nOo  Made Up Kitchen - Follow\n3h\nSmoky Bean Chili\nWhat you need:\n4 2 cans black beans\n#4 11b ground beef\n# 1 onion, diced\nMl 2 tbsp chili powder\n#4 1/2 cup sour cream\n4 Salt and pepper to taste\nHow to make it:\nBrown the beef with the onion.\nAdd the beans and chili powder and\nsimmer for 30 minutes.\n412                                              38 comments\nLike             Comment           Share",
+  "☑️ dark": "9:41\nOo  Made Up Kitchen - Follow\n3h\nSmoky Bean Chili\nWhat you need:\nBE 2 cans black beans\nMB 11b ground beef\nHB 1 onion, diced\nHB 2 tbsp chili powder\nHB 1/2 cup sour cream\nHB Salt and pepper to taste\nHow to make it:\nBrown the beef with the onion.\nAdd the beans and chili powder and\nsimmer for 30 minutes.\n412                                              38 comments\nLike             Comment           Share",
+  "☑️ light": "9:41\nOo  Made Up Kitchen - Follow\n3h\nSmoky Bean Chili\nWhat you need:\n 2 cans black beans\n4 11b ground beef\n{4 1 onion, diced\n{4 2 tbsp chili powder\n4 1/2 cup sour cream\n{4 Salt and pepper to taste\nHow to make it:\nBrown the beef with the onion.\nAdd the beans and chili powder and\nsimmer for 30 minutes.\n412                                              38 comments\nLike             Comment           Share",
+  "✔️ over a reel": "9:41\nOo  Made Up Kitchen - Follow\n3h\nSmoky Bean Chili\nWhat you need:\nVv 2 cans black beans\nVv 11b ground beef\nv/ 1 onion, diced\nVv 2 tbsp chili powder\nv/ 1/2 cup sour cream\nVv Salt and pepper to taste\nHow to make it:\nBrown the beef with the onion.\nAdd the beans and chili powder and\nsimmer for 30 minutes.\n412                                              38 comments\nLike             Comment           Share",
+  "•": "9:41\nOo  Made Up Kitchen - Follow\n3h\nSmoky Bean Chili\nWhat you need:\n¢ 2 cans black beans\n* 11b ground beef\n« 1 onion, diced\ne 2 tbsp chili powder\n* 1/2 cup sour cream\n+ Salt and pepper to taste\nHow to make it:\nBrown the beef with the onion.\nAdd the beans and chili powder and\nsimmer for 30 minutes.\n412                                              38 comments\nLike             Comment           Share",
+  "▪️": "9:41\nOo  Made Up Kitchen - Follow\n3h\nSmoky Bean Chili\nWhat you need:\n= 2 cans black beans\n= 1Ib ground beef\n= 1 onion, diced\n= 2 tbsp chili powder\n= 1/2 cup sour cream\n= Salt and pepper to taste\nHow to make it:\nBrown the beef with the onion.\nAdd the beans and chili powder and\nsimmer for 30 minutes.\n412                                              38 comments\nLike             Comment           Share",
+  "▪ as text": "9:41\nOo  Made Up Kitchen - Follow\n3h\nSmoky Bean Chili\nWhat you need:\nm 2 cans black beans\nm 11b ground beef\nm 1 onion, diced\nm 2 tbsp chili powder\nm 1/2 cup sour cream\nm Salt and pepper to taste\nHow to make it:\nBrown the beef with the onion.\nAdd the beans and chili powder and\nsimmer for 30 minutes.\n412                                              38 comments\nLike             Comment           Share",
+  "🔸": "9:41\nOo  Made Up Kitchen - Follow\n3h\nSmoky Bean Chili\nWhat you need:\n+ 2 cans black beans\n+ 1lb ground beef\n+ 1 onion, diced\n+ 2 tbsp chili powder\n+ 1/2 cup sour cream\n+ Salt and pepper to taste\nHow to make it:\nBrown the beef with the onion.\nAdd the beans and chili powder and\nsimmer for 30 minutes.\n412                                              38 comments\nLike             Comment           Share",
+  "➡️": "9:41\nOo  Made Up Kitchen - Follow\n3h\nSmoky Bean Chili\nWhat you need:\nEJ 2 cans black beans\n£31 1b ground beef\nEJ 1 onion, diced\nEJ 2 tbsp chili powder\n£3 1/2 cup sour cream\nEJ Salt and pepper to taste\nHow to make it:\nBrown the beef with the onion.\nAdd the beans and chili powder and\nsimmer for 30 minutes.\n412                                              38 comments\nLike             Comment           Share",
+  "☑ as text": "9:41\nOo  Made Up Kitchen - Follow\n3h\nSmoky Bean Chili\nWhat you need:\n[1 2 cans black beans\n41 11b ground beef\n4 1 onion, diced\n4 2 tbsp chili powder\n4 1/2 cup sour cream\n[4 Salt and pepper to taste\nHow to make it:\nBrown the beef with the onion.\nAdd the beans and chili powder and\nsimmer for 30 minutes.\n412                                              38 comments\nLike             Comment           Share",
+  "no mark": "9:41\nOo  Made Up Kitchen - Follow\n3h\nSmoky Bean Chili\nWhat you need:\n2 cans black beans\n11b ground beef\n1 onion, diced\n2 tbsp chili powder\n1/2 cup sour cream\nSalt and pepper to taste\nHow to make it:\nBrown the beef with the onion.\nAdd the beans and chili powder and\nsimmer for 30 minutes.\n412                                              38 comments\nLike             Comment           Share"
+};
+test("ticks and dots that a photo reader turned into letters or digits are taken off", () => {
+  for (const [mark, text] of Object.entries(SEEN)) {
+    const r = read(text)!;
+    assert.match(r.title, /^Smoky Bean Chi ?li$/, mark);
+    const want = mark.startsWith("tester") ? ["2 cans black beans", "1 lb ground beef", "1 onion, diced", "2 tbsp chili powder"] : ["2 cans black beans", "1 lb ground beef", "1 onion, diced", "2 tbsp chili powder", "1/2 cup sour cream", "Salt and pepper to taste"];
+    assert.deepEqual(ings(r), want, mark);
+    assert.ok(r.ingredients.slice(0, 4).every((i) => i.qty), mark);
+    assert.deepEqual(r.steps, ["Brown the beef with the onion.", "Add the beans and chili powder and simmer for 30 minutes."], mark);
+  }
+});
+
+test("real words and real sizes at the front of a line stay", () => {
+  for (const list of [
+    ["2 14 oz cans beans", "2 8 oz blocks cream cheese", "1 1/2 cups corn", "A 2 lb chicken", "4 6 inch tortillas"],
+    ["Oil 2 tbsp", "Egg 1", "Ham 2 slices", "Salt"],
+    ["1 1/2 cups flour", "1 1/2 cups sugar", "1 1/2 cups milk"],
+    ["3 eggs", "Vegetable oil", "Of course 1 lemon", "1 (15 oz) can corn"],
+    ["11 lb turkey", "2 cups stock", "5 lbs potatoes", "12 1/2 oz butter"],
+  ]) assert.equal(captionFromScreens([`9:41\nMade Up Page · Follow\nTest Bake\nIngredients\n${list.join("\n")}\nDirections\nMix it.`]), ["Test Bake", "Ingredients", ...list, "Directions", "Mix it."].join("\n"));
+  const r = read("Slip Bake\nIngredients\n11b beef\n11/2 cups milk\nY2 cup oil\n2 Ibs rice\n3 1b pork\nDirections\nMix it.")!;
+  assert.deepEqual(ings(r), ["1 lb beef", "1 1/2 cups milk", "1/2 cup oil", "2 lbs rice", "3 lb pork"]);
+});

@@ -68,6 +68,8 @@ function NewRecipe() {
   const box = useRef<HTMLTextAreaElement>(null);
   /** What's been read so far, for a caption that takes several screenshots. */
   const heard = useRef<string[]>([]);
+  /** The saved recipe they chose to add again, so they aren't asked twice. */
+  const again = useRef<string | null>(null);
 
   useEffect(() => {
     const kept = keptLink();
@@ -90,6 +92,7 @@ function NewRecipe() {
     setNeedsWords(false);
     setSeen(false);
     heard.current = [];
+    again.current = null;
     keepLink(null);
   }
 
@@ -97,7 +100,7 @@ function NewRecipe() {
     const go = () => (setSaved(null), setDraft({ title: "Check the recipe", recipe }));
     const byLink = savedFrom(recipe.source_url, k.extras.recipes);
     const same = byLink ?? (recipe.title === "Untitled recipe" ? undefined : k.extras.recipes.find((r) => sameTitle(r.title, recipe.title)));
-    if (same) setSaved({ recipe: same, sameLink: !!byLink, go });
+    if (same && same.id !== again.current) setSaved({ recipe: same, sameLink: !!byLink, go });
     else go();
   }
 
@@ -126,7 +129,9 @@ function NewRecipe() {
     setLink(null);
     /** Only a link whose words are still to come is remembered. */
     const ask = () => (setLink(l), setNeedsWords(true));
-    const same = anyway ? null : savedFrom(l, k.extras.recipes);
+    const known = savedFrom(l, k.extras.recipes);
+    again.current = anyway ? known?.id ?? null : null;
+    const same = anyway ? null : known;
     if (same) return setSaved({ recipe: same, sameLink: true, go: () => takeLink(l, true) });
     // Facebook doesn't let other apps read its pages, so don't ask it.
     if (postSite(l) === "Facebook") return ask();
@@ -185,6 +190,11 @@ function NewRecipe() {
       const creator = creatorIn(all);
       const found = recipeFromCaptionText(words);
       if (found && found.ingredients.length >= 2) {
+        // The new picture held none of the recipe: say so, and keep what was there.
+        if (first && !found.steps.length && found.ingredients.length <= first.ingredients.length) {
+          setHalf(first);
+          return setMsg({ text: "I couldn’t find the rest of the recipe in that picture. Scroll down to the steps in the post and take another screenshot." });
+        }
         heard.current = all;
         const r = { ...found, credit: creator };
         return r.steps.length ? checkWords(r, link) : setHalf(r);
@@ -384,7 +394,7 @@ function NewRecipe() {
                     <label className="flex flex-col gap-2">
                       <span className="d text-lg font-extrabold">Type or paste it in</span>
                       <span className="text-[13px] leading-snug text-muted">A link, or the recipe’s words with the ingredients and steps together.</span>
-                      <textarea ref={box} rows={7} className="w-full rounded-2xl border-[1.5px] border-line bg-surface px-3.5 py-3 text-base leading-snug outline-none focus:border-primary" value={text} onChange={(e) => setText(e.target.value)} />
+                      <textarea ref={box} autoFocus rows={7} className="w-full rounded-2xl border-[1.5px] border-line bg-surface px-3.5 py-3 text-base leading-snug outline-none focus:border-primary" value={text} onChange={(e) => setText(e.target.value)} />
                     </label>
                     <button type="submit" disabled={!text.trim()} className={`${text.trim() ? "btn-primary" : "btn-outline"} h-[52px] rounded-2xl text-base font-bold`}>
                       Get recipe
