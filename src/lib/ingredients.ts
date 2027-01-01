@@ -437,6 +437,9 @@ function joinCuts(pieces: string[]) {
   return { parts: cuts.flatMap((c) => c.parts), measured: pieces.length + cuts.reduce((n, c) => n + Math.max(0, c.measured - 1), 0) };
 }
 
+/** "1 tbsp of each: salt, cumin": the one amount at the front goes for all of it, so it can be scaled as it stands. */
+export const oneAmountForAll = (line: string): boolean => shareEach(line) !== null && AMT_AT.test(line.trim());
+
 /** The same, also with a heading or another ingredient in the line: "For the rub: 1 tbsp each salt and cumin". */
 function shareOut(line: string): string[] | null {
   const alone = shareEach(line);
@@ -450,7 +453,8 @@ export function looksRunTogether(line: string): boolean {
   const flat = line.replace(/\s+/g, " ").trim();
   if (shareOut(flat)) return true;
   const c = cut(flat);
-  return c.parts.length > 1 && c.measured >= 2 && (c.parts.length > 2 || line.length > 30);
+  // Two short ones count when both are measured: "2 tbsp butter 1 cup broth".
+  return c.parts.length > 1 && c.measured >= 2 && (c.parts.length > 2 || line.length > 30 || c.parts.every((p) => startsItem(p) === "measured"));
 }
 
 /** One ingredient per line again. Without `force`, only lines that have clearly run together, or share one amount, change. */

@@ -87,7 +87,7 @@ const CHROME = new RegExp(
     String.raw`^[\d.,]+\s?[km]?$`,
     String.raw`^(?:see (?:more|less|translation|original)|reels?|for you|explore|video|follow(?:ing)?|like|comment|share|send|save|public|sponsored|suggested for you|watch more reels|use template|remix|menu|home|friends|marketplace|notifications|profile|back|search)$`,
     String.raw`^(?:like\s+comment|home\s+(?:reels|friends|video))\b.*$`,
-    String.raw`^[\d.,]+\s?[km]?\s+(?:likes?|comments?|shares?|views?|plays?|reactions?|followers?)\b.*$`,
+    String.raw`^(?:[\d.,]+\s?[km]?\s+){1,2}(?:likes?|comments?|shares?|views?|plays?|reactions?|followers?)\b.*$`,
     String.raw`^original audio\b.*$`,
     String.raw`^.{0,60}\boriginal audio$`,
   ].join("|"),
@@ -97,7 +97,7 @@ const CHROME = new RegExp(
 const COMMENTS = /^(?:most relevant|all comments|newest|all reactions?|(?:write|add) (?:a |your )?(?:public )?comment|comment as|view (?:more|all|previous) comments?|.{1,40} and [\d.,]+\s?[km]? others)\b/i;
 const MONTH = "(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)";
 /** When it was posted: "3h · 🌐", "December 28 at 4:05 PM". "30 mins" alone is how long the dish takes. */
-const POSTED = new RegExp(String.raw`^(?:(?:\d{1,2}\s?(?:m|h|d|w|y|hrs?|mins?|days?)\s*[·•].{0,6}|\d{1,2}[hdwy]$)|just now|yesterday(?: at .*)?|${MONTH}\.? \d{1,2}(?:, \d{4})?(?: at \d.*)?)\s*(?:[·•.].{0,4})?$`, "i");
+const POSTED = new RegExp(String.raw`^(?:(?:\d{1,2}\s?(?:m|h|d|w|y|hrs?|mins?|days?)\s*[·•].{0,6}|\d{1,2} ?[hdwy]$)|just now|yesterday(?: at .*)?|${MONTH}\.? \d{1,2}(?:, \d{4})?(?: at \d.*)?)\s*(?:[·•.].{0,4})?$`, "i");
 
 /** The name on a line that ends with the Follow button. "Don't forget to follow" and "So easy to follow" have none. */
 function nameByFollow(line: string): string | null {
@@ -116,13 +116,77 @@ function nameByFollow(line: string): string | null {
 /** The line with the page's name, or the one under it saying when it was posted. */
 const isByline = (l: string) => POSTED.test(l) || /^[^\p{L}\p{N}]*follow(?:ing)?$/iu.test(l) || nameByFollow(l) !== null;
 
-/** Slips photo readers make in every recipe: "Ibs" for lbs, "oll" for oil, "l cup" for 1 cup. */
+const MEASURE = String.raw`(?:cups?|tbsp|tsp|tablespoons?|teaspoons?|lbs?|pounds?|oz|ounces?|cans?|sticks?|cloves?|large|medium|small)`;
+/** Slips photo readers make in every recipe: "Ibs" for lbs, "11b" for 1 lb, "11/2" for 1 1/2, "oll" for oil, "l cup" for 1 cup. */
 const fixSlips = (l: string) =>
   l
+    .replace(/^([^\p{L}\p{N}]*)11[I|]b\b/u, "$11 lb")
+    .replace(/(\d) ?[1lI|]b(s?)\b/g, "$1 lb$2")
+    .replace(/^([^\p{L}\p{N}]*)(?:1b|Tlb)\b/u, "$11 lb")
     .replace(/\b[I|](bs?)\b/g, "l$1")
+    .replace(/(^|\s)(\d)((?:1\/[2348]|[23]\/[348]|[57]\/8)\s)/g, "$1$2 $3")
+    .replace(/^([^\p{L}\p{N}]*\d{1,2})(?=\p{Ll}{4,})/u, "$1 ")
+    .replace(/\bthsp\b/g, "tbsp")
     .replace(/\boll\b/g, "oil")
     .replace(/\bOll\b/g, "Oil")
-    .replace(/^([^\p{L}\p{N}]*)[lI|](?= (?:cups?|tbsp|tsp|tablespoons?|teaspoons?|lbs?|pounds?|oz|ounces?|cans?|sticks?|cloves?|large|medium|small)\b)/u, "$11");
+    .replace(new RegExp(`^([^\\p{L}\\p{N}]*)[lI|](?= ${MEASURE}\\b)`, "u"), "$11");
+
+/** "½ cup" comes out as "Y2 cup" or "V2 cup". The other small fractions come out as anything, so they're left for the person to see. */
+const fixHalf = (l: string) => l.replace(new RegExp(`^[YV¥%"’']2[.;]? (?=${MEASURE}\\b)`), "1/2 ");
+
+/** A tick or a dot as a photo reader sees it: "v/", "M", "HB", "&", "{4". Never a word, and never an amount. */
+const falseMark = (t: string) =>
+  t.length <= 4 && !/^[\d¼½¾⅓⅔⅛]/.test(t) && (/^(?!(?:an?|to|of|or|up|no|my)$)\p{L}{1,2}$/iu.test(t) || /^[A-Z]\d{2}$/.test(t) || /[^\p{L}\p{N}.,'’(@-]/u.test(t));
+const SIZE_NEXT = /^\d[\d./ -]*\s*-?\s*(?:oz|ounces?|g|grams?|ml|inch|in|lbs?|pounds?|")\b/i;
+
+/**
+ * Photo readers turn the tick in front of each ingredient into odd letters or
+ * digits. One line can't tell, the whole list can: the same kind of oddity
+ * before most of its amounts is a mark, so it goes from every line.
+ */
+function withoutFalseMarks(lines: string[]): string[] {
+  const head = lines.findIndex((l) => words(l).length < 45 && (ING.test(words(l)) || NEED_LINE.test(words(l))));
+  const ends = lines.findIndex((l, i) => i > head && (STEPS.test(words(l)) || MAKE_LINE.test(words(l))));
+  const from = head + 1;
+  const to = ends < 0 ? lines.length : ends;
+  const AMT = /^[\d¼½¾⅓⅔⅛]|^[YVv¥%"’']2[.;]? |^[lI|] |^Tlb /;
+  const list = lines.slice(from, to).map((line) => {
+    const m = line.match(/^(\S+)\s+(.+)$/);
+    const first = m?.[1] ?? "";
+    const rest = m?.[2] ?? line;
+    const digits = first.match(/^([^\p{L}\p{N}]*)(\d{1,2})[^\p{L}\p{N}]*$/u);
+    return { line, first, rest, key: digits?.[2] ?? null, sign: digits?.[1] ?? "", next: AMT.test(rest) };
+  });
+  type Line = (typeof list)[number];
+  const fraction = (x: Line) => /^\d\/\d/.test(x.rest);
+  // "4 1 onion", "{4 2 tbsp": the same number in front of another number, again and again, is a tick too. "2 14 oz cans" and "1 1/2 cups" aren't that.
+  const odd = (x: Line) => x.key !== null && /^\d/.test(x.rest) && (Number(x.key) > 12 || (!fraction(x) && (!SIZE_NEXT.test(x.rest) || /[£{[#]/.test(x.sign))));
+  const keys = new Set(list.filter((x) => odd(x) && (/[£{[#]/.test(x.sign) || list.filter((y) => y.key === x.key && odd(y)).length > 1)).map((x) => x.key));
+  /** What stands before the amount, when something odd does. */
+  const mark = (x: Line): string | null => {
+    if (x.key !== null) {
+      if (/[£{[#]/.test(x.sign) || (/^\d/.test(x.rest) && (odd(x) || keys.has(x.key)))) return x.first;
+      if (/^\p{Lu}/u.test(x.rest)) return null;
+    } else if (x.next && falseMark(x.first)) return x.first;
+    return x.line.match(/^(?:v\/?|[^\p{L}\p{N}(¼½¾⅓⅔⅛]+)(?=\d)/u)?.[0] ?? null;
+  };
+  const found = list.map(mark);
+  const amounts = list.filter((x, i) => found[i] !== null || AMT.test(x.line)).length;
+  const n = found.filter((f) => f !== null).length;
+  const sure = n >= 2 && n >= amounts * 0.6;
+  const fixed = list.map((x, i) => {
+    // No food starts "v/ 2".
+    if (!sure) return fixHalf(fixSlips(x.line.replace(/^[vV]{1,2}(?:\/\s*|\s+)(?=\d)/, "")));
+    const m = found[i];
+    if (m !== null) return fixHalf(fixSlips(x.line.slice(m.length).trim()).replace(/^v2 /, "V2 "));
+    // "4 Salt and pepper", "HB Vegetable oil"
+    const bare = x.first !== "" && (x.key !== null ? /^\p{Lu}/u.test(x.rest) && (keys.has(x.key) || x.sign !== "") : falseMark(x.first) && !new RegExp(`^${MEASURE}\\b`, "i").test(x.rest));
+    return fixHalf(fixSlips(bare ? x.rest : x.line));
+  });
+  // "½ cup" can also lose its top half. Someone who writes "3 cups" doesn't write "2 cup".
+  const plural = fixed.some((l) => /^[\d /.]*\d cups\b/.test(l));
+  return [...lines.slice(0, from).map(fixSlips), ...fixed.map((l) => (plural ? l.replace(/^2 (?=cup\b)/, "1/2 ") : l)), ...lines.slice(to).map(fixSlips)];
+}
 
 /** The caption's own lines out of one screenshot. */
 function captionLines(raw: string): string[] {
@@ -138,7 +202,6 @@ function captionLines(raw: string): string[] {
   return lines
     .slice(byline + 1)
     .map((l) => l.replace(/\s*(?:…|\.\.\.)?\s*\bsee (?:less|more)$/i, "").trim())
-    .map(fixSlips)
     .filter((l) => l && !/^(?:#[\p{L}\p{N}_]+\s*)+$/u.test(l) && !CHROME.test(l) && !CHROME.test(words(l) || "0"));
 }
 
@@ -188,7 +251,7 @@ export function captionFromScreens(screens: string[]): string {
     }
     all.push(...next);
   }
-  return unwrap(all).join("\n");
+  return unwrap(withoutFalseMarks(all)).join("\n");
 }
 
 /** Who posted it, from the line with their name and the Follow button. Only that line will do: no name is better than a wrong one. */
