@@ -104,7 +104,8 @@ function nameByFollow(line: string): string | null {
   const at = line.match(/^(.*?)\s*([·•.\-|]?)\s*\bfollow(?:ing)?$/i);
   // The button has a capital. In lower case it's part of a sentence, unless a dot sets it apart.
   if (!at || (!at[2] && !/Follow|FOLLOW/.test(line))) return null;
-  const name = at[1].replace(/^[^\p{L}\p{N}@]+|[^\p{L}\p{N}.!)]+$/gu, "").trim();
+  // The round profile picture is read as a few letters, with a gap after it: "Oo  Made Up Kitchen".
+  const name = at[1].replace(/^\s*\S{1,3}\s{2,}(?=\S{2})/, "").replace(/^[^\p{L}\p{N}@]+|[^\p{L}\p{N}.!)]+$/gu, "").replace(/\s+/g, " ").trim();
   if (!/\p{L}{2}/u.test(name) || name.length > 60 || CHROME.test(name)) return null;
   // Someone asking you to follow, or a sentence that happens to end with the word.
   if (/^(?:please|pls|don['’]?t|do not|make sure|be sure|remember|like|if|want|click|tap|hit|press|go|give|save|share|comment|tag|turn|subscribe|for|so|it|this|that|these|super|very|really|easy|simple|quick|thanks|thank you|your|you)\b/i.test(name)) return null;
